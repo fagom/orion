@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,8 @@ from orion.config.store import (
 from orion.data.openalgo_client import OpenAlgoError, OpenAlgoReadClient
 from orion.db import get_engine
 from orion.settings import get_settings
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 WEB_DIST = Path(__file__).resolve().parents[4] / "apps" / "web" / "dist"
 BOARD = Author("user", "board")

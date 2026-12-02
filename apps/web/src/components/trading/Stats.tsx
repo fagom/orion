@@ -37,7 +37,7 @@ export function Stat({
         <span className="truncate text-xs text-muted-foreground">{label}</span>
         {Icon && <Icon className="size-3.5 shrink-0 text-muted-foreground" />}
       </div>
-      <div className={cn("truncate text-2xl leading-tight", plain ? "font-medium" : "font-mono")}>{value}</div>
+      <div className={cn("truncate text-xl leading-tight sm:text-2xl", plain ? "font-medium" : "font-mono")}>{value}</div>
       {meter != null && (
         <div className="h-1 w-full rounded-full bg-muted" aria-label={`${Math.round(meter)}% used`}>
           <div

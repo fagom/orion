@@ -1,0 +1,16 @@
+{
+  "name": "Orion Capital",
+  "short_name": "Orion",
+  "description": "Agent-run paper trading firm",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#06140f",
+  "theme_color": "#06140f",
+  "icons": [
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

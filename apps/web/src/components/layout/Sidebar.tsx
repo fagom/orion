@@ -135,7 +135,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const inboxCount = (pending.data?.length ?? 0) + (account.data?.halted ? 1 : 0);
 
   return (
-    <aside className="flex h-full w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
+    <aside className="flex h-full w-full shrink-0 flex-col md:w-60 border-r border-sidebar-border bg-sidebar">
       <div className="flex items-center gap-2 px-4 py-4">
         <OrionMark className="size-7" title={name} />
         <span className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</span>

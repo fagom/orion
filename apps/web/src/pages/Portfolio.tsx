@@ -97,7 +97,7 @@ export function PortfolioPage() {
       <div className="mt-10">
         <SectionTitle>Holdings</SectionTitle>
         {b?.holdings.length ? (
-          <table className="w-full text-sm">
+          <div className="table-scroll"><table className="w-full text-sm">
             <thead>
               <tr className={HEAD}>
                 <th className={TH}>Symbol</th>
@@ -126,7 +126,7 @@ export function PortfolioPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         ) : (
           <Quiet>
             No holdings yet.{" "}
@@ -167,7 +167,7 @@ function LatestRun() {
       )}
 
       {r && r.orders.length > 0 && (
-        <table className="mb-8 w-full text-sm">
+        <div className="table-scroll"><table className="mb-8 w-full text-sm">
           <thead>
             <tr className={HEAD}>
               <th className={TH}>Order</th>
@@ -194,7 +194,7 @@ function LatestRun() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
 
       {r && r.theses.length > 0 && (
@@ -217,7 +217,7 @@ function LatestRun() {
 
       {screen.length > 0 && (
         <>
-          <table className="w-full text-sm">
+          <div className="table-scroll"><table className="w-full text-sm">
             <thead>
               <tr className={HEAD}>
                 <th className={TH}>Rank</th>
@@ -246,7 +246,7 @@ function LatestRun() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <button type="button" className="mt-2 text-xs text-muted-foreground hover:text-foreground" onClick={() => setShowAll((v) => !v)}>
             {showAll ? "Show the top 12" : `Show all ${screen.length} screened (including ineligible)`}
           </button>
@@ -270,7 +270,7 @@ function BrokerAccount() {
       {holdings.isError ? (
         <Quiet>Broker unreachable: {holdings.error.message}</Quiet>
       ) : holdings.data?.holdings.length ? (
-        <table className="mb-6 w-full text-sm">
+        <div className="table-scroll"><table className="mb-6 w-full text-sm">
           <thead>
             <tr className={HEAD}>
               <th className={TH}>Holding</th>
@@ -295,12 +295,12 @@ function BrokerAccount() {
               <td colSpan={3} className="text-right"><Pnl value={stats.totalprofitandloss ?? 0} /></td>
             </tr>
           </tfoot>
-        </table>
+        </table></div>
       ) : (
         <p className="mb-4 text-sm text-muted-foreground">{holdings.isLoading ? "Loading…" : "No holdings in the account."}</p>
       )}
       {open.length > 0 && (
-        <table className="w-full text-sm">
+        <div className="table-scroll"><table className="w-full text-sm">
           <thead>
             <tr className={HEAD}>
               <th className={TH}>Position today</th>
@@ -323,7 +323,7 @@ function BrokerAccount() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       <p className="mt-2 text-[11px] text-muted-foreground">Updated {holdings.dataUpdatedAt ? timeAgo(new Date(holdings.dataUpdatedAt).toISOString()) : "—"}</p>
     </div>

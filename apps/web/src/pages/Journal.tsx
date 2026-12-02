@@ -136,7 +136,7 @@ export function JournalPage() {
       {rows.length > 0 && (
         <div className="mt-10">
           <SectionTitle>By desk and setup</SectionTitle>
-          <table className="w-full text-sm">
+          <div className="table-scroll"><table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
                 <th className="py-2 font-medium">Desk</th>
@@ -163,7 +163,7 @@ export function JournalPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       )}
 

@@ -1584,3 +1584,26 @@ html:has(.paperclip-app-shell[data-keyboard-open="true"] [data-classic-task-shel
   --chart-pnl-down: #eb6263;
   --chart-grid: oklch(1 0 0 / 8%);
 }
+
+/* Wide tables scroll sideways on phones instead of squeezing their columns. */
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 767px) {
+  /* Size columns to their content (no squeezed or overlapping cells) and scroll the overflow. */
+  .table-scroll > table {
+    width: max-content;
+    min-width: 100%;
+    table-layout: auto;
+  }
+  .table-scroll th,
+  .table-scroll td {
+    white-space: nowrap;
+    padding-inline-end: 0.75rem;
+  }
+  .table-scroll th:last-child,
+  .table-scroll td:last-child {
+    padding-inline-end: 0;
+  }
+}

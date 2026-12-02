@@ -228,7 +228,7 @@ function AgentRunsTab({ agentKey }: { agentKey: string }) {
     return <EmptyState title="No runs yet" body="Each time this agent is consulted, its verdict, tokens and cost are recorded here." />;
   }
   return (
-    <table className="w-full text-sm">
+    <div className="table-scroll"><table className="w-full text-sm">
       <thead>
         <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
           <th className="py-2 font-medium">When</th>
@@ -263,6 +263,6 @@ function AgentRunsTab({ agentKey }: { agentKey: string }) {
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }

@@ -368,7 +368,7 @@ function LatestChains() {
         Latest option-chain snapshots ({q.data?.snapshots_today ?? 0} today, every 15 minutes during NSE hours). Each holds
         every recorded strike's price, bid/ask, open interest, IV and Greeks for options backtests and the options desk.
       </p>
-      <table className="w-full text-sm">
+      <div className="table-scroll"><table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
             <th className="py-2 font-medium">Underlying</th>
@@ -399,7 +399,7 @@ function LatestChains() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </div>
   );
 }
@@ -415,7 +415,7 @@ function RecorderRuns() {
     );
   }
   return (
-    <table className="w-full text-sm">
+    <div className="table-scroll"><table className="w-full text-sm">
       <thead>
         <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
           <th className="py-2 font-medium">Started</th>
@@ -440,7 +440,7 @@ function RecorderRuns() {
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 
@@ -455,7 +455,7 @@ export function RoutinesPage() {
       </div>
       <SectionTitle>Scanner runs</SectionTitle>
       {scans.data?.length ? (
-        <table className="w-full text-sm">
+        <div className="table-scroll"><table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
               <th className="py-2 font-medium">Started</th>
@@ -480,7 +480,7 @@ export function RoutinesPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       ) : (
         <EmptyState title="No scans yet" body="Start the runner (uv run python -m orion.firm.runner) or use “Scan now” on the Floor." />
       )}
@@ -505,7 +505,7 @@ export function CostsPage() {
         falls back to deterministic-only mode (Settings → Firm).
       </p>
       <SectionTitle>Budget by agent</SectionTitle>
-      <table className="mb-10 w-full text-sm">
+      <div className="table-scroll"><table className="mb-10 w-full text-sm">
         <thead>
           <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
             <th className="py-2 font-medium">Agent</th>
@@ -533,10 +533,10 @@ export function CostsPage() {
             );
           })}
         </tbody>
-      </table>
+      </table></div>
       <SectionTitle>By model this month</SectionTitle>
       {c?.by_agent.length ? (
-        <table className="w-full text-sm">
+        <div className="table-scroll"><table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
               <th className="py-2 font-medium">Agent</th>
@@ -559,7 +559,7 @@ export function CostsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       ) : (
         <EmptyState title="No LLM spend this month" body="Agent runs appear here with their tokens and cost." />
       )}

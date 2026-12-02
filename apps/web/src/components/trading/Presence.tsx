@@ -72,7 +72,7 @@ const TH = "py-2 font-medium";
 /** One row per desk: what it trades, whether it is live, when it next scans, and what it did today. */
 export function DeskTable({ desks }: { desks: DeskStatus[] }) {
   return (
-    <table className="w-full table-fixed text-sm">
+    <div className="table-scroll"><table className="w-full table-fixed text-sm">
       <colgroup>
         <col />
         <col className="w-40" />
@@ -100,7 +100,7 @@ export function DeskTable({ desks }: { desks: DeskStatus[] }) {
           <DeskRow key={d.desk_key} d={d} />
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 

@@ -56,9 +56,51 @@ export function Side({ side }: { side: string }) {
   return <span className={cn("font-mono text-xs", side === "BUY" ? "text-pnl-up" : "text-pnl-down")}>{side}</span>;
 }
 
+/** Phones: one tappable card per row instead of a wide table. */
+function MobileRow({ to, title, side, meta, status, pnl, right }: {
+  to?: string; title: string; side: string; meta: React.ReactNode; status: string; pnl: number | null | undefined;
+  right?: React.ReactNode;
+}) {
+  const body = (
+    <div className="flex items-start gap-3 py-2.5">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="truncate font-mono text-sm">{title}</span>
+          <Side side={side} />
+          {right}
+        </div>
+        <div className="mt-0.5 truncate text-xs text-muted-foreground">{meta}</div>
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-1">
+        <Pnl value={pnl} />
+        <StatusBadge status={status} />
+      </div>
+    </div>
+  );
+  return <li>{to ? <Link to={to} className="block active:bg-accent/40">{body}</Link> : body}</li>;
+}
+
 export function DecisionTable({ rows, compact = false }: { rows: DecisionRow[]; compact?: boolean }) {
   return (
-    <table className="w-full text-sm">
+    <>
+    <ul className="divide-y divide-border md:hidden">
+      {rows.map((d) => (
+        <MobileRow
+          key={d.id}
+          to={`/decisions/${d.id}`}
+          title={d.symbol}
+          side={d.side}
+          meta={<>
+            {compact ? timeAgo(d.created_at) : new Date(d.created_at).toLocaleString("en-IN", { hour12: false, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+            {" · "}{d.setup.replaceAll("_", " ")} · score {d.score.toFixed(0)}
+            {!compact && <> · {qtyLabel(d.final_qty ?? d.proposed_qty, d.instrument)}</>}
+          </>}
+          status={d.status === "filled" && d.exit_reason ? d.exit_reason : d.status}
+          pnl={d.net_pnl}
+        />
+      ))}
+    </ul>
+    <div className="table-scroll hidden md:block"><table className="w-full text-sm">
       <thead>
         <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
           <th className="py-2 font-medium">Time</th>
@@ -99,13 +141,37 @@ export function DecisionTable({ rows, compact = false }: { rows: DecisionRow[]; 
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
+    </>
   );
 }
 
 export function PositionTable({ rows }: { rows: Position[] }) {
+  const pnlOf = (p: Position) => {
+    const last = p.exit_price ?? p.last_price ?? p.entry_price;
+    return p.net_pnl ?? (p.side === "BUY" ? 1 : -1) * (last - p.entry_price) * p.qty * (p.multiplier ?? 1);
+  };
   return (
-    <table className="w-full text-sm">
+    <>
+    <ul className="divide-y divide-border md:hidden">
+      {rows.map((p) => (
+        <MobileRow
+          key={p.id}
+          to={p.decision_id ? `/decisions/${p.decision_id}` : undefined}
+          title={p.symbol}
+          side={p.side}
+          right={<span className="font-mono text-xs text-muted-foreground">{qtyLabel(p.qty, p.instrument)}</span>}
+          meta={<>
+            {new Date(p.opened_at).toLocaleTimeString("en-IN", { hour12: false, hour: "2-digit", minute: "2-digit" })}
+            {" · "}{price(p.entry_price)} → {price(p.exit_price ?? p.last_price ?? p.entry_price)}
+            {" · "}SL {price(p.stop)} · T {price(p.target)}
+          </>}
+          status={p.exit_reason ?? "open"}
+          pnl={pnlOf(p)}
+        />
+      ))}
+    </ul>
+    <div className="table-scroll hidden md:block"><table className="w-full text-sm">
       <thead>
         <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
           <th className="py-2 font-medium">Opened</th>
@@ -157,6 +223,7 @@ export function PositionTable({ rows }: { rows: Position[] }) {
           );
         })}
       </tbody>
-    </table>
+    </table></div>
+    </>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Outlet, useNavigate } from "react-router-dom";
+import { Menu, Search, X } from "lucide-react";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { useConfig, useConfigList, useKinds } from "@/api/client";
 import {
@@ -12,6 +13,7 @@ import {
 } from "@/components/ui/command";
 import { HaltBanner } from "@/components/trading/AccountGuard";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { OrionMark } from "@/components/brand/Logo";
 
 import { Sidebar } from "./Sidebar";
 
@@ -73,12 +75,17 @@ function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (
 
 export function Layout() {
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const location = useLocation();
+  const firm = useConfig<{ name: string }>("firm");
+  useEffect(() => setMenuOpen(false), [location.pathname]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPaletteOpen((o) => !o);
       }
+      if (e.key === "Escape") setMenuOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -87,9 +94,48 @@ export function Layout() {
   return (
     <TooltipProvider delayDuration={200}>
       <AppearanceSync />
-      <div className="flex h-screen overflow-hidden bg-background text-foreground">
-        <Sidebar onSearch={() => setPaletteOpen(true)} />
-        <main id="main-content" className="min-w-0 flex-1 overflow-y-auto scrollbar-auto-hide">
+      <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground md:flex-row">
+        {/* Phones: a top bar with the menu button; the sidebar slides in over the page. */}
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-sidebar px-2 pt-[env(safe-area-inset-top)] md:hidden">
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            className="grid size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground"
+            aria-label="Open menu"
+          >
+            <Menu className="size-5" />
+          </button>
+          <OrionMark className="size-6" />
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">{firm.data?.data.name ?? "Orion"}</span>
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="grid size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground"
+            aria-label="Search"
+          >
+            <Search className="size-5" />
+          </button>
+        </header>
+        <div className="hidden md:flex">
+          <Sidebar onSearch={() => setPaletteOpen(true)} />
+        </div>
+        {menuOpen && (
+          <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+            <div className="absolute inset-0 bg-black/50" onClick={() => setMenuOpen(false)} />
+            <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] shadow-xl">
+              <Sidebar onSearch={() => { setMenuOpen(false); setPaletteOpen(true); }} />
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                className="absolute top-3 -right-11 grid size-9 place-items-center rounded-full bg-sidebar text-foreground"
+                aria-label="Close menu"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          </div>
+        )}
+        <main id="main-content" className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)] scrollbar-auto-hide">
           <HaltBanner />
           <Outlet />
         </main>
@@ -104,8 +150,8 @@ export function PageHeader({ title, actions }: { title: string; actions?: React.
     document.title = title === "Dashboard" ? "Orion" : `${title} · Orion`;
   }, [title]);
   return (
-    <header className="sticky top-0 z-10 flex h-14 items-center gap-3 border-b border-border bg-background/95 px-6 backdrop-blur">
-      <h1 className="text-sm font-semibold tracking-[var(--tracking-label)] uppercase">{title}</h1>
+    <header className="sticky top-0 z-10 flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-background/95 px-4 py-2 backdrop-blur md:px-6">
+      <h1 className="min-w-0 truncate text-sm font-semibold tracking-[var(--tracking-label)] uppercase">{title}</h1>
       <div className="flex-1" />
       {actions}
     </header>
@@ -116,7 +162,7 @@ export function Page({ title, actions, children }: { title: string; actions?: Re
   return (
     <>
       <PageHeader title={title} actions={actions} />
-      <div className="px-6 py-6">{children}</div>
+      <div className="px-4 py-4 md:px-6 md:py-6">{children}</div>
     </>
   );
 }

@@ -59,7 +59,7 @@ function CollectionList({ kind }: { kind: ConfigKind }) {
   return (
     <Page title={kind.title}>
       <p className="mb-6 max-w-2xl text-sm text-muted-foreground">{kind.description}</p>
-      <table className="w-full text-sm">
+      <div className="table-scroll"><table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
             <th className="py-2 font-medium">Key</th>
@@ -82,7 +82,7 @@ function CollectionList({ kind }: { kind: ConfigKind }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </Page>
   );
 }

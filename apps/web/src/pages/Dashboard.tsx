@@ -36,7 +36,7 @@ function KpiTile({
   return (
     <div className="flex flex-col gap-1 p-5">
       <div className="flex items-start justify-between">
-        <span className="font-mono text-3xl font-medium">{value}</span>
+        <span className="font-mono text-2xl font-medium sm:text-3xl">{value}</span>
         <Icon className="size-4 text-muted-foreground" />
       </div>
       <span className="text-sm">{label}</span>

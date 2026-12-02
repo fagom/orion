@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Paperclip Works — End to End</title>
+<style>
+  :root {
+    --bg: #0a0f14; --panel: #0f1720; --panel2: #131d28; --line: #1f2d3a;
+    --grid: rgba(52, 211, 153, 0.04);
+    --text: #d6e2ec; --muted: #8aa0b2; --dim: #5d7386;
+    --accent: #34d399; --accent-dim: rgba(52, 211, 153, 0.12);
+    --amber: #fbbf24; --sky: #60a5fa; --rose: #fb7185;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); font: 15px/1.65 var(--sans);
+    background-image: linear-gradient(var(--grid) 1px, transparent 1px),
+                      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); max-width: 1240px; margin: 0 auto; gap: 40px; padding: 0 28px; }
+  nav { position: sticky; top: 0; align-self: start; padding: 40px 0; height: 100vh; overflow-y: auto; }
+  nav .brand { font: 600 12px var(--mono); letter-spacing: .12em; color: var(--accent); text-transform: uppercase; margin-bottom: 18px; }
+  nav a { display: block; color: var(--muted); text-decoration: none; font-size: 13.5px; padding: 6px 10px; border-left: 2px solid var(--line); }
+  nav a:hover { color: var(--text); border-left-color: var(--accent); background: var(--accent-dim); }
+  nav a.sub { padding-left: 22px; font-size: 12.5px; }
+  main { padding: 40px 0 120px; min-width: 0; }
+  header.hero { border: 1px solid var(--line); background: linear-gradient(135deg, rgba(52,211,153,.08), transparent 60%), var(--panel); border-radius: 12px; padding: 32px 34px; margin-bottom: 40px; }
+  .eyebrow { font: 600 11.5px var(--mono); letter-spacing: .14em; color: var(--accent); text-transform: uppercase; }
+  h1 { font-size: 34px; line-height: 1.2; margin: 10px 0 14px; letter-spacing: -.01em; }
+  h2 { font-size: 23px; margin: 56px 0 14px; padding-top: 8px; display: flex; gap: 12px; align-items: baseline; }
+  h2 .num { font: 600 13px var(--mono); color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 1px 7px; }
+  h3 { font-size: 16.5px; margin: 30px 0 8px; color: #fff; }
+  p { margin: 10px 0; }
+  .lede { color: var(--muted); font-size: 16px; max-width: 70ch; }
+  .quote { margin-top: 16px; font-style: italic; color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .chip { font: 12px var(--mono); color: var(--muted); border: 1px solid var(--line); background: var(--panel2); border-radius: 999px; padding: 3px 11px; }
+  code { font: 12.5px var(--mono); background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; color: #a7f3d0; }
+  pre { font: 12.5px/1.55 var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; overflow-x: auto; color: #c3d3e0; }
+  pre code { background: none; border: 0; padding: 0; color: inherit; }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font: 600 11.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--dim); background: var(--panel2); }
+  tr:last-child td { border-bottom: 0; }
+  ul, ol { padding-left: 22px; } li { margin: 5px 0; }
+  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); border-radius: 8px; padding: 14px 18px; margin: 16px 0; }
+  .callout.warn { border-left-color: var(--amber); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 18px 20px; }
+  .card h4 { margin: 0 0 8px; font-size: 14px; font-family: var(--mono); color: var(--accent); text-transform: uppercase; letter-spacing: .08em; }
+  .card.diff h4 { color: var(--amber); }
+
+  /* Flow diagram */
+  .flow { display: grid; grid-template-columns: 1fr 34px 1fr 34px 1fr; align-items: stretch; gap: 0; margin: 20px 0 8px; }
+  .node { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 14px 16px; }
+  .node .t { font: 600 11.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+  .node .h { font-weight: 600; color: #fff; margin-bottom: 6px; }
+  .node ul { margin: 0; padding-left: 16px; font-size: 13px; color: var(--muted); }
+  .node.agent { border-color: rgba(96,165,250,.45); } .node.agent .t { color: var(--sky); }
+  .arrow { display: flex; align-items: center; justify-content: center; color: var(--accent); font-size: 20px; }
+  .flow2 { display: grid; grid-template-columns: 1fr 34px 1fr; margin-top: 0; }
+  .loopback { margin: 10px 0 0; font: 12.5px var(--mono); color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; padding: 10px 14px; }
+  .loopback b { color: var(--accent); }
+
+  /* Steps */
+  .steps { counter-reset: s; list-style: none; padding: 0; display: grid; gap: 8px; }
+  .steps li { counter-increment: s; display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: start; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 0; }
+  .steps li::before { content: counter(s); font: 600 12px var(--mono); color: var(--bg); background: var(--accent); border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; margin-top: 1px; }
+  .steps li.key { border-color: rgba(52,211,153,.5); }
+
+  .bars { display: grid; gap: 6px; margin: 12px 0; max-width: 520px; }
+  .bar { display: grid; grid-template-columns: 110px 1fr 44px; gap: 10px; align-items: center; font: 12.5px var(--mono); color: var(--muted); }
+  .bar span.fill { display: block; height: 10px; background: var(--accent); border-radius: 2px; opacity: .85; }
+  .bar .v { text-align: right; color: var(--text); }
+
+  .org { font: 13px/1.7 var(--mono); }
+  footer { margin-top: 70px; color: var(--dim); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 18px; }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; } nav { display: none; }
+    .flow, .flow2 { grid-template-columns: 1fr; } .arrow { transform: rotate(90deg); height: 30px; }
+    .grid2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav>
+    <div class="brand">Paperclip · E2E</div>
+    <a href="#overview">Overview</a>
+    <a href="#model">1 · Data model</a>
+    <a href="#loop">2 · Heartbeat loop</a>
+    <a class="sub" href="#triggers">Triggers</a>
+    <a class="sub" href="#dispatch">Queue &amp; dispatch</a>
+    <a class="sub" href="#adapter">Adapter</a>
+    <a class="sub" href="#skill">Agent instructions</a>
+    <a class="sub" href="#checkout">Atomic checkout</a>
+    <a class="sub" href="#sessions">Sessions</a>
+    <a href="#governance">3 · Governance</a>
+    <a href="#company">4 · Creating a company</a>
+    <a href="#trading">5 · Trading firm</a>
+    <a href="#files">Key source files</a>
+  </nav>
+
+  <main>
+    <header class="hero" id="overview">
+      <div class="eyebrow">Reference study · Orion agent firm</div>
+      <h1>How Paperclip works, end to end</h1>
+      <p class="lede">Paperclip doesn't run AI itself. It's a <strong>control plane</strong>: a Node/Express server with a Postgres database that keeps track of a company's org chart, tasks, budgets and approvals. It wakes outside agent programs (Claude Code, Codex, a shell script, a webhook) for short work sessions. The agents do the thinking. Paperclip decides who works on what and when, and records everything.</p>
+      <div class="quote">"If OpenClaw is an employee, Paperclip is the company."</div>
+      <div class="chips">
+        <span class="chip">React 19 + Vite</span><span class="chip">Express 5 · Node 24</span>
+        <span class="chip">PostgreSQL 17 · Drizzle</span><span class="chip">pnpm monorepo</span>
+        <span class="chip">verified against source · Dec 2026</span>
+      </div>
+    </header>
+
+    <h2 id="model"><span class="num">01</span>The data model</h2>
+    <p>All of this is stored as database tables in <code>packages/db/src/schema/</code>, and every row belongs to one company.</p>
+    <table>
+      <thead><tr><th>Concept</th><th>What it is</th><th>Key fields</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Company</strong></td><td>The top-level unit, with one stated goal (e.g. "$1M MRR")</td><td>goal, monthly budget</td></tr>
+        <tr><td><strong>Agent</strong> <code>agents.ts</code></td><td>An "employee"</td><td><code>role</code>, <code>reportsTo</code> (forms the org tree), <code>capabilities</code> (a short text other agents read to decide who to delegate to), <code>adapterType</code> + <code>adapterConfig</code> (how to run it), <code>runtimeConfig.heartbeat</code> (wake timer), <code>budgetMonthlyCents</code>, <code>status</code></td></tr>
+        <tr><td><strong>Issue / task</strong> <code>issues.ts</code></td><td>A unit of work</td><td>one assignee, <code>parentId</code> (links every task back up to the company goal), status, priority, <code>checkoutRunId</code></td></tr>
+        <tr><td><strong>Wakeup request</strong> <code>agent_wakeup_requests.ts</code></td><td>A queued "wake this agent up" message</td><td>source, reason, payload, idempotency key</td></tr>
+        <tr><td><strong>Heartbeat run</strong> <code>heartbeat_runs.ts</code></td><td>One execution of one agent</td><td>status, exit code, usage/cost, session state, logs</td></tr>
+        <tr><td><strong>Approvals, cost events, budget policies, activity log</strong></td><td>Governance and audit records</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p>Task status lifecycle: <code>backlog → todo → in_progress → in_review → done</code> (plus <code>blocked</code>, <code>cancelled</code>).</p>
+
+    <h2 id="loop"><span class="num">02</span>The core loop: a heartbeat</h2>
+    <p>Agents never run continuously. Each one wakes, does a bounded amount of work, and exits.</p>
+
+    <div class="flow">
+      <div class="node">
+        <div class="t">Trigger</div>
+        <div class="h">Something wakes the agent</div>
+        <ul><li>timer (<code>intervalSec</code>)</li><li>task assigned</li><li>comment / @mention</li><li>approval resolved</li><li>routine (cron / webhook)</li><li>manual "Invoke"</li></ul>
+      </div>
+      <div class="arrow">→</div>
+      <div class="node">
+        <div class="t">Queue</div>
+        <div class="h"><code>agent_wakeup_requests</code> → <code>heartbeat_runs</code></div>
+        <ul><li>merge duplicate wakes</li><li>per-agent concurrency slot</li><li>budget admission</li><li>priority tiers</li></ul>
+      </div>
+      <div class="arrow">→</div>
+      <div class="node">
+        <div class="t">Adapter</div>
+        <div class="h"><code>adapter.execute(ctx)</code></div>
+        <ul><li>spawns <code>claude --print --output-format stream-json --resume …</code></li><li>env: <code>PAPERCLIP_AGENT_ID</code>, <code>_RUN_ID</code>, <code>_TASK_ID</code>, <code>_WAKE_REASON</code>, <code>_API_KEY</code> (run JWT)</li></ul>
+      </div>
+    </div>
+    <div class="flow2" style="margin-top:14px">
+      <div class="node agent">
+        <div class="t">Agent</div>
+        <div class="h">Calls the Paperclip REST API</div>
+        <ul><li>taught by <code>skills/paperclip/SKILL.md</code></li><li>checkout → work → comment → status</li><li>creates and assigns subtasks</li></ul>
+      </div>
+      <div class="arrow">→</div>
+      <div class="node">
+        <div class="t">Result</div>
+        <div class="h">Run is settled and recorded</div>
+        <ul><li>exit code, logs, liveness</li><li>usage → <code>cost_events</code> → budgets</li><li><code>sessionParams</code> saved for the next wake</li></ul>
+      </div>
+    </div>
+    <div class="loopback"><b>↺ Loop:</b> assigning a subtask to a report is itself a trigger. That wakes the subordinate, and the cycle repeats down the org tree.</div>
+
+    <h3 id="triggers">2.1 Triggers</h3>
+    <p>The <code>source</code> values used in the server code are:</p>
+    <div class="bars">
+      <div class="bar"><span>automation</span><span><span class="fill" style="width:100%"></span></span><span class="v">379</span></div>
+      <div class="bar"><span>on_demand</span><span><span class="fill" style="width:49.6%"></span></span><span class="v">188</span></div>
+      <div class="bar"><span>assignment</span><span><span class="fill" style="width:37.5%"></span></span><span class="v">142</span></div>
+      <div class="bar"><span>timer</span><span><span class="fill" style="width:4.2%"></span></span><span class="v">16</span></div>
+      <div class="bar"><span>routine</span><span><span class="fill" style="width:1%"></span></span><span class="v">1</span></div>
+    </div>
+    <p>These are counts of occurrences in the code, not runtime volumes. Most wakes are driven by events: assigning a task or posting a comment calls <code>queueIssueAssignmentWakeup</code> or a comment wake in <code>server/src/routes/issues.ts</code>. The periodic timer is mostly a fallback.</p>
+
+    <h3 id="dispatch">2.2 Queue and dispatch</h3>
+    <p>In <code>server/src/services/heartbeat/queue.ts</code> and <code>queued-run-dispatch-order.ts</code>:</p>
+    <ul>
+      <li>Wakes for the same agent are merged where possible.</li>
+      <li>Each agent has a concurrency limit.</li>
+      <li>Queued runs start in priority order: <strong>work a person asked for → agent-generated work → recovery</strong>.</li>
+      <li>Fairness rules stop old tasks from waiting forever: every 4th start goes to the oldest run that has waited over 60 minutes, and every 4th start is reserved for recovery.</li>
+    </ul>
+
+    <h3 id="adapter">2.3 Adapter: the plug-in point</h3>
+    <p>An adapter implements <code>ServerAdapterModule</code> (<code>packages/adapter-utils/src/types.ts</code>):</p>
+<pre><code>interface ServerAdapterModule {
+  type: string;
+  execute(ctx: AdapterExecutionContext): Promise&lt;AdapterExecutionResult&gt;; // exitCode, usage, costUsd, sessionParams...
+  testEnvironment(ctx): Promise&lt;AdapterEnvironmentTestResult&gt;;
+  listSkills?; syncSkills?; sessionCodec?; models?; onHireApproved?; getQuotaWindows?;
+}</code></pre>
+    <p>The Claude adapter (<code>packages/adapters/claude-local/src/server/execute.ts:881</code>) just builds CLI arguments and environment variables and spawns <code>claude</code>. Other built-in adapters: Codex, Cursor, Gemini, OpenCode, Pi, Hermes, OpenClaw gateway, plain process, HTTP webhook.</p>
+
+    <h3 id="skill">2.4 The agent's instructions</h3>
+    <p>The built-in prompt is tiny: <code>You are agent {{agent.id}} ({{agent.name}}).</code> The actual procedure lives in a skill, <code>skills/paperclip/SKILL.md</code> (864 lines), which is installed into the agent's runtime. It tells the agent to:</p>
+    <ol class="steps">
+      <li><span>Find out who it is: <code>GET /api/agents/me</code>.</span></li>
+      <li><span>Handle any approval it was woken for (<code>PAPERCLIP_APPROVAL_ID</code>).</span></li>
+      <li><span>Read its inbox: <code>GET /api/agents/me/inbox-lite</code>.</span></li>
+      <li><span>Pick work: <code>in_progress</code> first, then <code>todo</code>. If <code>PAPERCLIP_TASK_ID</code> is set, that task comes first.</span></li>
+      <li class="key"><span><strong>Check out</strong> the task: <code>POST /api/issues/:id/checkout</code>. A <code>409</code> means another agent owns it; never retry a 409.</span></li>
+      <li><span>Read context: <code>GET /api/issues/:id/heartbeat-context</code>, including the parent tasks so it knows why the work exists.</span></li>
+      <li><span>Do the work.</span></li>
+      <li><span>Comment, and set the status (<code>done</code>, <code>blocked</code>, etc.).</span></li>
+      <li class="key"><span>Delegate by creating subtasks with <code>parentId</code> and an assignee. The assignment itself wakes the subordinate.</span></li>
+    </ol>
+    <p>When a wake payload already names one task (the "scoped-wake fast path"), the agent skips steps 1–4.</p>
+
+    <h3 id="checkout">2.5 Atomic checkout</h3>
+    <p>In <code>server/src/services/issues.ts</code> (around line 8210), checkout is a conditional update:</p>
+<pre><code>UPDATE issues SET checkout_run_id = :run, execution_run_id = :run
+WHERE id = :id AND status = ... AND assignee_agent_id = :agent AND checkout_run_id = :expected</code></pre>
+    <p>This guarantees only one agent works a task at a time. Every change an agent makes carries an <code>X-Paperclip-Run-Id</code> header, so each action can be traced to a specific run.</p>
+
+    <h3 id="sessions">2.6 Sessions</h3>
+    <p>The adapter returns <code>sessionParams</code> (for Claude, the session ID). Next time the agent wakes, the run resumes that session with <code>--resume</code>, so the agent keeps its memory. Changing the agent's config deliberately starts a fresh session.</p>
+
+    <h2 id="governance"><span class="num">03</span>Governance layered on the loop</h2>
+    <div class="grid2">
+      <div class="card"><h4>Budgets</h4><p><code>budgets.ts</code>, <code>budget-enforcement-worker.ts</code>. Each run reports cost events, which are checked against company, agent and project budget policies. A warning opens at 80%. At 100% there is a hard stop and the agent is automatically paused. Each run can also hold a reserve before it starts. Subscription usage counts as $0, so budgets don't limit it.</p></div>
+      <div class="card"><h4>Approvals</h4><p>Hiring an agent (<code>hire_agent</code>) and the CEO's strategy need human sign-off (<code>pending → approved | rejected | revision_requested</code>). Approving or rejecting wakes the requesting agent with <code>PAPERCLIP_APPROVAL_ID</code> set. Agents can also post yes/no confirmation cards on a task with <code>request_confirmation</code>.</p></div>
+      <div class="card"><h4>Activity log</h4><p>Every change is recorded.</p></div>
+      <div class="card"><h4>Recovery &amp; watchdogs</h4><p>These handle runs that never finish, stuck tasks and runs that only produced a plan. A dedicated "watchdog" agent role checks agents' claims that their work is done.</p></div>
+      <div class="card"><h4>Routines</h4><p>Recurring tasks triggered by cron, webhook or API. Each firing creates a task and a run.</p></div>
+    </div>
+
+    <h2 id="company"><span class="num">04</span>How a company is created</h2>
+    <ol class="steps">
+      <li><span>A person sets a goal and creates a CEO agent. You can also import a template: the teams catalog in <code>packages/teams-catalog/catalog/bundled/*</code> uses <code>TEAM.md</code>, <code>agents/&lt;role&gt;/AGENTS.md</code> and <code>SKILL.md</code> files, a portable markdown format described in <code>docs/companies/companies-spec.md</code>.</span></li>
+      <li><span>The CEO wakes, proposes a strategy, and the board (you) approves it.</span></li>
+      <li><span>The CEO breaks the goal into tasks, assigns them to reports and requests hires when needed.</span></li>
+      <li><span>Each assignment wakes the assignee, and the loop repeats down the tree.</span></li>
+      <li><span>You watch the dashboard, approve requests and intervene through comments, pausing or reassigning.</span></li>
+    </ol>
+<pre class="org"><code>CEO
+ ├── CTO
+ │    ├── Backend Engineer
+ │    └── Frontend Engineer
+ └── CMO
+      └── Content Writer</code></pre>
+
+    <h2 id="trading"><span class="num">05</span>What carries over to a trading firm</h2>
+    <div class="grid2">
+      <div class="card">
+        <h4>Worth copying</h4>
+        <ul>
+          <li>Wake-on-event agents instead of always-on loops.</li>
+          <li>Single-owner tasks with atomic checkout.</li>
+          <li>An org tree where tasks trace back to a goal.</li>
+          <li>An adapter interface so you can mix Claude, Codex and plain scripts.</li>
+          <li>Persisted sessions.</li>
+          <li>Budget hard stops.</li>
+          <li>Approval gates.</li>
+          <li>A run ID on every action for audit.</li>
+          <li>Teaching agents the protocol through a skill file rather than hardcoding it in the prompt.</li>
+        </ul>
+      </div>
+      <div class="card diff">
+        <h4>Where trading differs</h4>
+        <ol>
+          <li><strong>Latency.</strong> A Paperclip heartbeat takes seconds to minutes: spawning a CLI, then several API round-trips. That works for research, reviews and planning, not for placing orders.</li>
+          <li><strong>Risk is the governance layer.</strong> The limits that matter are on position size, exposure and daily loss, not just dollars spent on AI.</li>
+          <li><strong>Market events.</strong> Paperclip's wakes come from tasks and comments; trading also needs wakes from the market.</li>
+          <li><strong>Audit trail.</strong> Every order must trace back to the reasoning behind it.</li>
+        </ol>
+      </div>
+    </div>
+
+    <h3>How to change the design</h3>
+    <div class="callout warn"><strong>Execution is not an LLM job.</strong> Use the agent layer for analysis, strategy work and post-trade review. Order execution should be a <strong>deterministic service</strong> the agents ask to act. This matches what Orion's own work found: the deterministic score was the decision-maker, and the LLM-driven signals showed no edge.</div>
+    <ul>
+      <li><strong>Make "place order" a governed action</strong>, like <code>hire_agent</code>: a risk service checks it automatically before it can go through. Auto-approve inside the limits; send it to a human above a threshold.</li>
+      <li><strong>A separate market-data event bus.</strong> Add market events, such as price levels, a regime change or a filled order, as a new wake <code>source</code>.</li>
+      <li><strong>An audit trail that matches trades.</strong> Every order should carry the run ID, the task ID and the reasoning document, which is Paperclip's run-ID header idea applied to trades.</li>
+    </ul>
+
+    <h3>A possible org</h3>
+<pre class="org"><code>CIO  (board-facing, sets allocation)
+ ├── Research / Strategy   (backtests, edge validation)
+ ├── Market Analysts       (Nifty · Options · MCX · Crypto desks)
+ ├── Risk Officer          (deterministic gate + explanatory agent)
+ ├── Execution             (non-LLM service → Dhan / CoinDCX)
+ └── Journal / Post-mortem</code></pre>
+
+    <h3>Next step options</h3>
+    <div class="grid2">
+      <div class="card"><h4>A · Run Paperclip as-is</h4><p>Use it with trading-specific agents and skills, adding Orion as an adapter or tool. This is the fastest way to learn which parts of the model you actually need.</p></div>
+      <div class="card"><h4>B · Slim version in Orion</h4><p>Build it on Supabase. It needs about six tables: <code>agents</code>, <code>issues</code>, <code>wakeup_requests</code>, <code>runs</code>, <code>approvals</code> and <code>cost_events</code>.</p></div>
+    </div>
+
+    <h2 id="files"><span class="num">↗</span>Key source files (in <code>oss/paperclip</code>)</h2>
+    <table>
+      <thead><tr><th>Area</th><th>Path</th></tr></thead>
+      <tbody>
+        <tr><td>Agent / task / run schema</td><td><code>packages/db/src/schema/{agents,issues,agent_wakeup_requests,heartbeat_runs}.ts</code></td></tr>
+        <tr><td>Heartbeat orchestration</td><td><code>server/src/services/heartbeat.ts</code>, <code>server/src/services/heartbeat/</code></td></tr>
+        <tr><td>Wake queue and dispatch order</td><td><code>server/src/services/heartbeat/queue.ts</code>, <code>queued-run-dispatch-order.ts</code></td></tr>
+        <tr><td>Atomic checkout</td><td><code>server/src/services/issues.ts</code> (~L8140–8290)</td></tr>
+        <tr><td>Adapter contract</td><td><code>packages/adapter-utils/src/types.ts</code> (<code>ServerAdapterModule</code>)</td></tr>
+        <tr><td>Claude adapter</td><td><code>packages/adapters/claude-local/src/server/execute.ts</code></td></tr>
+        <tr><td>Agent protocol skill</td><td><code>skills/paperclip/SKILL.md</code></td></tr>
+        <tr><td>Budgets</td><td><code>server/src/services/budgets.ts</code>, <code>budget-enforcement-worker.ts</code></td></tr>
+        <tr><td>Approvals</td><td><code>server/src/services/approvals.ts</code></td></tr>
+        <tr><td>Team templates</td><td><code>packages/teams-catalog/catalog/bundled/</code></td></tr>
+        <tr><td>Docs</td><td><code>docs/start/architecture.md</code>, <code>docs/guides/agent-developer/heartbeat-protocol.md</code></td></tr>
+      </tbody>
+    </table>
+
+    <footer>Companion to <code>docs/paperclip-e2e.md</code> · Orion · Dec 2026</footer>
+  </main>
+</div>
+</body>
+</html>

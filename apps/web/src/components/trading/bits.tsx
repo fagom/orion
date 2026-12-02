@@ -1,0 +1,162 @@
+import { Link } from "react-router-dom";
+
+import type { DecisionRow, DecisionStatus, Position } from "@/api/client";
+import { cn, timeAgo } from "@/lib/utils";
+
+const STATUS: Record<string, { label: string; token: string }> = {
+  reviewing: { label: "Reviewing", token: "--status-trade-proposed" },
+  proposed: { label: "Proposed", token: "--status-trade-proposed" },
+  filled: { label: "Filled", token: "--status-trade-filled" },
+  vetoed: { label: "Vetoed", token: "--status-trade-vetoed" },
+  blocked: { label: "Blocked", token: "--status-trade-reduced" },
+  error: { label: "Error", token: "--status-trade-stopped" },
+  expired: { label: "Expired", token: "--status-trade-squared_off" },
+  target: { label: "Target", token: "--status-trade-target" },
+  stop: { label: "Stopped", token: "--status-trade-stopped" },
+  square_off: { label: "Squared off", token: "--status-trade-squared_off" },
+  partial: { label: "Part booked", token: "--status-trade-target" },
+  breakeven: { label: "Breakeven", token: "--status-trade-squared_off" },
+  trail: { label: "Trailed out", token: "--status-trade-filled" },
+  time: { label: "Time stop", token: "--status-trade-squared_off" },
+  open: { label: "Open", token: "--status-trade-approved" },
+};
+
+/** One status vocabulary everywhere: a dot + label, never colour alone. */
+export function StatusBadge({ status }: { status: DecisionStatus | string }) {
+  const s = STATUS[status] ?? { label: status, token: "--status-trade-proposed" };
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs">
+      <span className="size-1.5 rounded-full" style={{ background: `var(${s.token})` }} />
+      {s.label}
+    </span>
+  );
+}
+
+const inr2 = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function Pnl({ value, className }: { value: number | null | undefined; className?: string }) {
+  if (value == null) return <span className={cn("font-mono text-muted-foreground", className)}>—</span>;
+  return (
+    <span className={cn("font-mono", value > 0 && "text-pnl-up", value < 0 && "text-pnl-down", className)}>
+      {value > 0 ? "+" : ""}
+      {inr2.format(value)}
+    </span>
+  );
+}
+
+export const price = (n: number | null | undefined) => (n == null ? "—" : inr2.format(n));
+
+/** Shares for equity, lots for futures and options. */
+export function qtyLabel(qty: number, instrument?: string) {
+  if (instrument === "futures" || instrument === "options") return `${qty} ${qty === 1 ? "lot" : "lots"}`;
+  return String(qty);
+}
+
+export function Side({ side }: { side: string }) {
+  return <span className={cn("font-mono text-xs", side === "BUY" ? "text-pnl-up" : "text-pnl-down")}>{side}</span>;
+}
+
+export function DecisionTable({ rows, compact = false }: { rows: DecisionRow[]; compact?: boolean }) {
+  return (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
+          <th className="py-2 font-medium">Time</th>
+          <th className="font-medium">Symbol</th>
+          <th className="font-medium">Side</th>
+          <th className="font-medium">Setup</th>
+          <th className="text-right font-medium">Score</th>
+          {!compact && <th className="text-right font-medium">Qty</th>}
+          <th className="pl-4 font-medium">Status</th>
+          <th className="text-right font-medium">Net P&amp;L</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-border">
+        {rows.map((d) => (
+          <tr key={d.id} className="hover:bg-accent/40">
+            <td className="py-2 font-mono text-xs text-muted-foreground">
+              <Link to={`/decisions/${d.id}`} className="hover:text-foreground">
+                {compact ? timeAgo(d.created_at) : new Date(d.created_at).toLocaleString("en-IN", { hour12: false })}
+              </Link>
+            </td>
+            <td>
+              <Link to={`/decisions/${d.id}`} className="font-mono hover:underline">
+                {d.symbol}
+              </Link>
+            </td>
+            <td>
+              <Side side={d.side} />
+            </td>
+            <td className="text-xs text-muted-foreground">{d.setup.replaceAll("_", " ")}</td>
+            <td className="text-right font-mono">{d.score.toFixed(1)}</td>
+            {!compact && <td className="text-right font-mono">{qtyLabel(d.final_qty ?? d.proposed_qty, d.instrument)}</td>}
+            <td className="pl-4">
+              <StatusBadge status={d.status === "filled" && d.exit_reason ? d.exit_reason : d.status} />
+            </td>
+            <td className="text-right">
+              <Pnl value={d.net_pnl} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function PositionTable({ rows }: { rows: Position[] }) {
+  return (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
+          <th className="py-2 font-medium">Opened</th>
+          <th className="font-medium">Symbol</th>
+          <th className="font-medium">Side</th>
+          <th className="text-right font-medium">Qty</th>
+          <th className="text-right font-medium">Entry</th>
+          <th className="text-right font-medium">Stop</th>
+          <th className="text-right font-medium">Target</th>
+          <th className="text-right font-medium">Last / Exit</th>
+          <th className="pl-4 font-medium">Status</th>
+          <th className="text-right font-medium">P&amp;L</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-border">
+        {rows.map((p) => {
+          const last = p.exit_price ?? p.last_price ?? p.entry_price;
+          const sign = p.side === "BUY" ? 1 : -1;
+          const pnl = p.net_pnl ?? sign * (last - p.entry_price) * p.qty * (p.multiplier ?? 1);
+          return (
+            <tr key={p.id} className="hover:bg-accent/40">
+              <td className="py-2 font-mono text-xs text-muted-foreground">
+                {new Date(p.opened_at).toLocaleTimeString("en-IN", { hour12: false, hour: "2-digit", minute: "2-digit" })}
+              </td>
+              <td>
+                {p.decision_id ? (
+                  <Link to={`/decisions/${p.decision_id}`} className="font-mono hover:underline">
+                    {p.symbol}
+                  </Link>
+                ) : (
+                  <span className="font-mono">{p.symbol}</span>
+                )}
+              </td>
+              <td>
+                <Side side={p.side} />
+              </td>
+              <td className="text-right font-mono">{qtyLabel(p.qty, p.instrument)}</td>
+              <td className="text-right font-mono">{price(p.entry_price)}</td>
+              <td className="text-right font-mono text-muted-foreground">{price(p.stop)}</td>
+              <td className="text-right font-mono text-muted-foreground">{price(p.target)}</td>
+              <td className="text-right font-mono">{price(last)}</td>
+              <td className="pl-4">
+                <StatusBadge status={p.exit_reason ?? "open"} />
+              </td>
+              <td className="text-right">
+                <Pnl value={pnl} />
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}

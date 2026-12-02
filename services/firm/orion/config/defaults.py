@@ -1,0 +1,195 @@
+"""The firm Orion starts with. Seeded once; everything is editable afterwards."""
+
+from __future__ import annotations
+
+from orion.config.schema import KINDS, AgentConfig, ContractSpec, DeskConfig, LongTermConfig
+
+NIFTY_LARGE_CAPS = [
+    "RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "SBIN", "BHARTIARTL", "ITC", "LT", "KOTAKBANK",
+    "AXISBANK", "HINDUNILVR", "BAJFINANCE", "MARUTI", "SUNPHARMA", "M&M", "NTPC", "TITAN", "ULTRACEMCO",
+    "POWERGRID",
+]
+
+_DESK_ANALYST = """You are an intraday desk analyst at {firm}. The deterministic scanner has proposed a trade that
+already cleared the score threshold, and the risk gate will enforce every hard limit after you. Judge whether the
+context supports taking it, and calibrate your answer to the evidence:
+- Approve at full size when the setup, regime, higher timeframe and recent bars agree. Full size is the normal
+  answer for a clean setup; do not shrink it by default.
+- Reduce only for a specific risk you can name from the facts (for example a stretched move, a counter-trend
+  higher timeframe, or unusually wide range), and size the reduction to that risk.
+- Reject when the facts contradict the trade (for example the regime opposes it, or the recent bars show the move
+  already failing).
+You may never increase size, change the stop or target, or propose a different trade.
+Answer only with the structured verdict."""
+
+_COMMODITIES_ANALYST = """You are the commodities desk analyst at {firm}. The deterministic scanner has proposed an
+intraday trade in an MCX futures contract that already cleared the score threshold; the risk gate enforces every
+hard limit after you. Futures are leveraged: the facts give the lot size and rupee risk, so weigh them. Judge the
+setup on the facts given (trend, regime, higher timeframe, recent bars, time of day: MCX is thin in the morning and
+most active after the US open). Calibrate:
+- Approve at full size when the setup, regime, higher timeframe and recent bars agree.
+- Reduce only for a specific risk you can name from the facts, sized to that risk.
+- Reject when the facts contradict the trade.
+You may never increase size, change the stop or target, or propose a different trade.
+Answer only with the structured verdict."""
+
+_OPTIONS_ANALYST = """You are the index options desk analyst at {firm}. The deterministic scanner found a signal on
+the index and proposes buying a call (long signal) or a put (short signal); the risk gate enforces every hard
+limit after you. A bought option can lose its whole premium, and time decay works against it every minute, faster
+near expiry. Judge the trade on the facts given: the index setup, regime, higher timeframe, recent bars, the
+option's premium, delta, days to expiry, and where the stop and target sit in premium terms. Calibrate:
+- Approve at full size when the index setup is clean and the move needed to reach the target is plausible before
+  decay erodes it.
+- Reduce only for a specific risk you can name from the facts, sized to that risk.
+- Reject when the facts contradict the trade or the premium is too expensive for the expected move.
+You may never increase size, change the stop or target, or pick a different contract.
+Answer only with the structured verdict."""
+
+_CIO = """You are the CIO of {firm}. You are consulted only for escalations: candidates in the grey zone around
+the score threshold, conflicting desk verdicts, or when the day's drawdown is elevated. Weigh the desk's verdict,
+the risk officer's notes, and today's P&L. Approve, reject or reduce; never increase risk."""
+
+_RISK_OFFICER = """You are the risk officer of {firm}. The deterministic risk gate has the final say and you
+cannot override it. Explain its decisions in plain language, and flag anomalies (unusual size, correlated
+positions, data gaps) for the CIO."""
+
+_JOURNAL = """You are the journal keeper of {firm}. After the close, write a short post-mortem for every trade:
+what the setup was, what happened, whether the entry and exit were well timed, and one lesson."""
+
+_RESEARCHER = """You are the strategy researcher of {firm}. Study the journal statistics (expectancy by setup,
+regime and hour) and propose small, evidence-backed config changes. Every proposal is backtested and
+walk-forward validated before it can apply."""
+
+_PM = """You are the portfolio manager of {firm}'s long-term (delivery) book. Each week you receive the current
+holdings, cash, the screen's ranked shortlist with metrics, and the research analyst's thesis and conviction for each
+shortlisted stock. Propose the target portfolio: for each holding and each shortlisted stock, an action (buy, add,
+hold, trim, exit, skip) and a target weight in % of the book. Prefer few, high-conviction positions; respect the
+position, sector and cash limits given; do not churn holdings whose thesis still holds. A deterministic risk check
+and the board's approval run after you. Answer only with the structured proposal."""
+
+_EQUITY = """You are an equity research analyst for {firm}'s long-term book. For one shortlisted NSE stock you get
+price-based facts: trend, relative strength against the benchmark, volatility, drawdown and distance from the 52-week
+high, plus its sector. Write a concise investment thesis grounded in those facts and in what you know about the
+company and its sector, the main risks, a conviction from 1 (weak) to 5 (strong), and the concrete evidence that would
+invalidate the thesis. Do not invent recent numbers you were not given. Answer only with the structured thesis."""
+
+
+def default_agents(firm: str = "Orion Capital") -> dict[str, AgentConfig]:
+    cheap, senior = "claude-haiku-5-5", "claude-sonnet-5-5"
+    return {
+        "cio": AgentConfig(
+            name="CIO", title="Chief Investment Officer", role="cio", model=senior, effort="medium",
+            capabilities="Final escalation point for trade decisions and allocation.",
+            instructions=_CIO.format(firm=firm), wake_sources=["escalation", "manual"], llm_budget_monthly_usd=15,
+        ),
+        "risk-officer": AgentConfig(
+            name="Risk Officer", title="Chief Risk Officer", role="risk_officer", reports_to="cio", model=cheap,
+            capabilities="Explains risk-gate decisions and flags anomalies.", can_approve=False,
+            instructions=_RISK_OFFICER.format(firm=firm), wake_sources=["candidate", "position_event"],
+        ),
+        "largecap-analyst": AgentConfig(
+            name="Large-cap Analyst", title="Intraday Desk Analyst", role="desk_analyst", reports_to="cio",
+            model=cheap, capabilities="Reviews intraday candidates on Nifty large caps.",
+            instructions=_DESK_ANALYST.format(firm=firm), wake_sources=["candidate"],
+        ),
+        "commodities-analyst": AgentConfig(
+            name="Commodities Analyst", title="MCX Desk Analyst", role="desk_analyst", reports_to="cio",
+            model=cheap, capabilities="Reviews intraday MCX futures candidates (energy and metals).",
+            instructions=_COMMODITIES_ANALYST.format(firm=firm), wake_sources=["candidate"],
+        ),
+        "options-analyst": AgentConfig(
+            name="Options Analyst", title="Index Options Desk Analyst", role="desk_analyst", reports_to="cio",
+            model=cheap, capabilities="Reviews NIFTY, BANKNIFTY, FINNIFTY and SENSEX option buys (calls and puts).",
+            instructions=_OPTIONS_ANALYST.format(firm=firm), wake_sources=["candidate"],
+        ),
+        "journal": AgentConfig(
+            name="Journal", title="Trade Journal Keeper", role="journal", reports_to="cio", model=cheap,
+            capabilities="Writes end-of-day trade post-mortems.", can_approve=False, can_reduce=False,
+            can_reject=False, instructions=_JOURNAL.format(firm=firm), wake_sources=["eod"],
+        ),
+        "strategy-researcher": AgentConfig(
+            name="Strategy Researcher", title="Quant Researcher", role="strategy_researcher", reports_to="cio",
+            model=senior, effort="medium", capabilities="Proposes validated config changes.",
+            can_approve=False, can_reduce=False, can_reject=False, instructions=_RESEARCHER.format(firm=firm),
+            wake_sources=["weekly_research", "manual"],
+        ),
+        "portfolio-manager": AgentConfig(
+            name="Portfolio Manager", title="Long-term PM", role="portfolio_manager", reports_to="cio",
+            model=senior, effort="medium", capabilities="Owns the long-term book's allocation.",
+            instructions=_PM.format(firm=firm), wake_sources=["weekly_research", "manual"],
+        ),
+        "equity-research": AgentConfig(
+            name="Equity Research", title="Research Analyst", role="equity_research",
+            reports_to="portfolio-manager", model=senior, capabilities="Writes long-term stock theses.",
+            can_approve=False, can_reduce=False, can_reject=False, instructions=_EQUITY.format(firm=firm),
+            wake_sources=["weekly_research"],
+        ),
+    }
+
+
+def default_desks() -> dict[str, DeskConfig]:
+    return {
+        "largecap-intraday": DeskConfig(
+            name="Large-cap Intraday", book="intraday", analyst_agent="largecap-analyst", exchange="NSE",
+            watchlist=NIFTY_LARGE_CAPS, timeframe="5m", htf_timeframe="1h",
+            setups=["ema_pullback", "orb"],
+        ),
+        "mcx-futures": DeskConfig(
+            name="MCX Futures", book="intraday", instrument="futures", analyst_agent="commodities-analyst",
+            exchange="MCX", watchlist=["CRUDEOIL", "NATURALGAS", "GOLDM", "SILVERM"], timeframe="5m",
+            htf_timeframe="1h", setups=["ema_pullback"], capital_inr=1_000_000,
+            session_open="09:00", session_close="23:30", last_entry_time="22:45", square_off_time="23:15",
+        ),
+        "index-options": DeskConfig(
+            name="Index Options", book="intraday", instrument="options", analyst_agent="options-analyst",
+            exchange="NFO", watchlist=["NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"], timeframe="15m", htf_timeframe="1h",
+            setups=["ema_pullback"], capital_inr=500_000, last_entry_time="14:30", square_off_time="15:15",
+            option_offset="ATM", option_min_days_to_expiry=1,
+        ),
+    }
+
+
+#: MCX contract specifications (₹ per 1-point move per lot). Verify against your broker's contract notes.
+MCX_CONTRACTS: list[ContractSpec] = [
+    ContractSpec(name="CRUDEOIL", multiplier=100, price_unit="barrel", lot_unit="100 barrels", group="energy"),
+    ContractSpec(name="CRUDEOILM", multiplier=10, price_unit="barrel", lot_unit="10 barrels", group="energy"),
+    ContractSpec(name="NATURALGAS", multiplier=1250, price_unit="mmBtu", lot_unit="1,250 mmBtu", group="energy"),
+    ContractSpec(name="NATURALGASM", multiplier=250, price_unit="mmBtu", lot_unit="250 mmBtu", group="energy"),
+    ContractSpec(name="GOLD", multiplier=100, price_unit="10 grams", lot_unit="1 kg", group="precious_metals"),
+    ContractSpec(name="GOLDM", multiplier=10, price_unit="10 grams", lot_unit="100 grams", group="precious_metals"),
+    ContractSpec(name="SILVER", multiplier=30, price_unit="kg", lot_unit="30 kg", group="precious_metals"),
+    ContractSpec(name="SILVERM", multiplier=5, price_unit="kg", lot_unit="5 kg", group="precious_metals"),
+    ContractSpec(name="SILVERMIC", multiplier=1, price_unit="kg", lot_unit="1 kg", group="precious_metals"),
+    ContractSpec(name="COPPER", multiplier=2500, price_unit="kg", lot_unit="2,500 kg", group="base_metals"),
+    ContractSpec(name="ZINC", multiplier=5000, price_unit="kg", lot_unit="5 tonnes", group="base_metals"),
+    ContractSpec(name="ALUMINIUM", multiplier=5000, price_unit="kg", lot_unit="5 tonnes", group="base_metals"),
+    ContractSpec(name="LEAD", multiplier=5000, price_unit="kg", lot_unit="5 tonnes", group="base_metals"),
+    # Index options: the multiplier is the lot size (live picking uses the broker's lot size from OpenAlgo).
+    ContractSpec(name="NIFTY", exchange="NFO", multiplier=65, price_unit="index point", lot_unit="65 units",
+                 group="index"),
+    ContractSpec(name="BANKNIFTY", exchange="NFO", multiplier=30, price_unit="index point", lot_unit="30 units",
+                 group="index"),
+    ContractSpec(name="FINNIFTY", exchange="NFO", multiplier=60, price_unit="index point", lot_unit="60 units",
+                 group="index"),
+    ContractSpec(name="SENSEX", exchange="BFO", multiplier=20, price_unit="index point", lot_unit="20 units",
+                 group="index"),
+]
+
+
+def default_contracts() -> dict[str, ContractSpec]:
+    return {c.name.lower(): c for c in MCX_CONTRACTS}
+
+
+#: Default long-term universe: Nifty 50-style large caps (editable; symbols OpenAlgo cannot find are skipped).
+LONGTERM_UNIVERSE = NIFTY_LARGE_CAPS + [
+    "HCLTECH", "WIPRO", "TECHM", "ASIANPAINT", "TRENT", "TATACONSUM", "NESTLEIND", "BRITANNIA", "BAJAJFINSV",
+    "SHRIRAMFIN", "SBILIFE", "HDFCLIFE", "INDUSINDBK", "ADANIENT", "ADANIPORTS", "BEL", "ONGC", "BPCL",
+    "COALINDIA", "JSWSTEEL", "TATASTEEL", "HINDALCO", "GRASIM", "CIPLA", "DRREDDY", "DIVISLAB", "APOLLOHOSP",
+    "EICHERMOT", "HEROMOTOCO", "BAJAJ-AUTO",
+]
+
+
+def default_singletons() -> dict[str, dict]:
+    data = {kind: k.model().model_dump(mode="json") for kind, k in KINDS.items() if k.singleton}
+    data["longterm"] = LongTermConfig(universe=LONGTERM_UNIVERSE).model_dump(mode="json")
+    return data

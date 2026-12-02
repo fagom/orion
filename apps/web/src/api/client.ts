@@ -1,0 +1,729 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+// ----------------------------------------------------------------- types ---
+
+export type JsonSchema = {
+  type?: string | string[];
+  title?: string;
+  description?: string;
+  enum?: unknown[];
+  anyOf?: JsonSchema[];
+  items?: JsonSchema;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  default?: unknown;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  "x-orion-label"?: string;
+  "x-orion-help"?: string;
+  "x-orion-section"?: string;
+  "x-orion-unit"?: string;
+  "x-orion-step"?: number;
+  "x-orion-widget"?: string;
+  "x-orion-risk"?: "increase" | "decrease" | "enable";
+  "x-orion-tunable"?: boolean;
+};
+
+export type ConfigKind = {
+  kind: string;
+  title: string;
+  description: string;
+  singleton: boolean;
+  group: "firm" | "trading" | "setups" | "agents" | "system";
+  schema: JsonSchema;
+};
+
+export type ConfigDoc<T = Record<string, unknown>> = {
+  kind: string;
+  key: string;
+  version: number;
+  data: T;
+  updated_at: string;
+  archived: boolean;
+};
+
+export type ConfigVersion = {
+  version: number;
+  data: Record<string, unknown>;
+  author_type: "user" | "agent" | "system";
+  author_id: string | null;
+  note: string | null;
+  created_at: string;
+};
+
+export type Activity = {
+  id: number;
+  at: string;
+  actor_type: string;
+  actor_id: string | null;
+  action: string;
+  entity_kind: string | null;
+  entity_key: string | null;
+  details: Record<string, unknown>;
+};
+
+export type AgentData = {
+  name: string;
+  title: string;
+  role: string;
+  reports_to: string | null;
+  capabilities: string;
+  enabled: boolean;
+  provider: string;
+  model: string;
+  effort: string;
+  instructions: string;
+  llm_budget_monthly_usd: number;
+  wake_sources: string[];
+};
+
+export type FieldError = { loc: (string | number)[]; msg: string; type: string };
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public body: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+  get fieldErrors(): FieldError[] {
+    return (this.body.fields as FieldError[] | undefined) ?? [];
+  }
+}
+
+// ----------------------------------------------------------------- fetch ---
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (res.status === 401 && !path.startsWith("/auth/")) {
+    window.dispatchEvent(new Event("orion:signed-out"));  // the AuthGate shows the sign-in screen
+  }
+  if (!res.ok) {
+    const detail = Array.isArray(body.detail) ? (body.detail[0]?.msg as string) : (body.detail as string);
+    const message = (body.error as string) ?? detail ?? `Request failed (${res.status})`;
+    throw new ApiError(res.status, message, body);
+  }
+  return body as T;
+}
+
+// ----------------------------------------------------------------- hooks ---
+
+export const keys = {
+  kinds: ["config", "kinds"] as const,
+  list: (kind: string) => ["config", kind, "list"] as const,
+  doc: (kind: string, key: string) => ["config", kind, key] as const,
+  versions: (kind: string, key: string) => ["config", kind, key, "versions"] as const,
+  activity: (kind?: string, key?: string) => ["activity", kind ?? "*", key ?? "*"] as const,
+};
+
+export function useKinds() {
+  return useQuery({ queryKey: keys.kinds, queryFn: () => request<ConfigKind[]>("/config/kinds"), staleTime: Infinity });
+}
+
+export function useKind(kind: string) {
+  const q = useKinds();
+  return { ...q, data: q.data?.find((k) => k.kind === kind) };
+}
+
+export function useConfigList<T = Record<string, unknown>>(kind: string, includeArchived = false) {
+  return useQuery({
+    queryKey: [...keys.list(kind), includeArchived],
+    queryFn: () => request<ConfigDoc<T>[]>(`/config/${kind}?include_archived=${includeArchived}`),
+  });
+}
+
+export function useConfig<T = Record<string, unknown>>(kind: string, key = "default") {
+  return useQuery({
+    queryKey: keys.doc(kind, key),
+    queryFn: () => request<ConfigDoc<T>>(`/config/${kind}/${key}`),
+  });
+}
+
+export function useVersions(kind: string, key: string) {
+  return useQuery({
+    queryKey: keys.versions(kind, key),
+    queryFn: () => request<ConfigVersion[]>(`/config/${kind}/${key}/versions`),
+  });
+}
+
+export function useActivity(opts: { kind?: string; key?: string; limit?: number } = {}) {
+  const params = new URLSearchParams({ limit: String(opts.limit ?? 50) });
+  if (opts.kind) params.set("kind", opts.kind);
+  if (opts.key) params.set("key", opts.key);
+  return useQuery({
+    queryKey: [...keys.activity(opts.kind, opts.key), opts.limit],
+    queryFn: () => request<Activity[]>(`/activity?${params}`),
+    refetchInterval: 15_000,
+  });
+}
+
+function useInvalidateConfig() {
+  const qc = useQueryClient();
+  return (kind: string) => {
+    void qc.invalidateQueries({ queryKey: ["config", kind] });
+    void qc.invalidateQueries({ queryKey: ["activity"] });
+  };
+}
+
+export function useSaveConfig(kind: string, key: string) {
+  const invalidate = useInvalidateConfig();
+  return useMutation({
+    mutationFn: (v: { data: Record<string, unknown>; base_version: number; note?: string }) =>
+      request<ConfigDoc>(`/config/${kind}/${key}`, { method: "PUT", body: JSON.stringify(v) }),
+    onSuccess: () => invalidate(kind),
+  });
+}
+
+export function useRestoreConfig(kind: string, key: string) {
+  const invalidate = useInvalidateConfig();
+  return useMutation({
+    mutationFn: (v: { version: number; base_version: number }) =>
+      request<ConfigDoc>(`/config/${kind}/${key}/restore`, { method: "POST", body: JSON.stringify(v) }),
+    onSuccess: () => invalidate(kind),
+  });
+}
+
+export function useCreateConfig(kind: string) {
+  const invalidate = useInvalidateConfig();
+  return useMutation({
+    mutationFn: (v: { key: string; data: Record<string, unknown>; note?: string }) =>
+      request<ConfigDoc>(`/config/${kind}`, { method: "POST", body: JSON.stringify(v) }),
+    onSuccess: () => invalidate(kind),
+  });
+}
+
+export function useArchiveConfig(kind: string, key: string) {
+  const invalidate = useInvalidateConfig();
+  return useMutation({
+    mutationFn: (archived: boolean) =>
+      request<ConfigDoc>(`/config/${kind}/${key}/archive`, { method: "POST", body: JSON.stringify({ archived }) }),
+    onSuccess: () => invalidate(kind),
+  });
+}
+
+export async function searchSymbols(q: string, exchange?: string) {
+  const params = new URLSearchParams({ q });
+  if (exchange) params.set("exchange", exchange);
+  return request<{ symbol: string; exchange: string; name: string | null }[]>(`/market/search?${params}`);
+}
+
+// ------------------------------------------------------------ trading ---
+
+export type DecisionStatus = "proposed" | "reviewing" | "vetoed" | "blocked" | "filled" | "error" | "expired";
+
+export type DecisionRow = {
+  id: string;
+  created_at: string;
+  session_date: string;
+  desk_key: string;
+  symbol: string;
+  exchange: string;
+  side: "BUY" | "SELL";
+  setup: string;
+  score: number;
+  entry: number;
+  stop: number;
+  target: number;
+  proposed_qty: number;
+  final_qty: number | null;
+  status: DecisionStatus;
+  review_mode: string | null;
+  net_pnl: number | null;
+  exit_reason: string | null;
+  closed_at: string | null;
+  instrument?: "equity" | "futures" | "options";
+  multiplier?: number;
+};
+
+export type ReviewStep = {
+  agent_key: string | null;
+  purpose: string;
+  outcome: string;
+  multiplier: number;
+  note: string;
+  run_id: string | null;
+};
+
+export type AgentRun = {
+  id: string;
+  created_at: string;
+  decision_id?: string | null;
+  agent_key: string;
+  agent_version: number;
+  role?: string;
+  purpose: string;
+  status: "running" | "succeeded" | "failed" | "skipped";
+  provider?: string | null;
+  model: string | null;
+  latency_ms: number | null;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens?: number;
+  cost_usd: number;
+  verdict: Record<string, unknown> | null;
+  error: string | null;
+  symbol?: string | null;
+  side?: string | null;
+  setup?: string | null;
+};
+
+export type Position = {
+  id: string;
+  desk_key: string;
+  decision_id: string | null;
+  symbol: string;
+  exchange: string;
+  side: "BUY" | "SELL";
+  qty: number;
+  entry_price: number;
+  stop: number;
+  target: number;
+  opened_at: string;
+  closed_at: string | null;
+  exit_price: number | null;
+  exit_reason: string | null;
+  gross_pnl: number | null;
+  charges: number | null;
+  net_pnl: number | null;
+  last_price: number | null;
+  last_price_at: string | null;
+  instrument: "equity" | "futures" | "options";
+  underlying: string | null;
+  multiplier: number;
+};
+
+export type DecisionDetail = DecisionRow & {
+  bar_ts: string;
+  score_parts: Record<string, number>;
+  features: Record<string, unknown>;
+  review: { approved?: boolean; multiplier?: number; mode?: string; steps?: ReviewStep[] };
+  gate: { action: string; qty: number; reasons: string[]; checks: Record<string, boolean> } | null;
+  config_versions: Record<string, number>;
+  scan_run_id: string | null;
+  position_id: string | null;
+  agent_runs: AgentRun[];
+  position: Position | null;
+  partials: Position[];
+};
+
+export type FirmStatus = {
+  session_date: string;
+  trading_enabled: boolean;
+  capital_inr: number;
+  day_pnl: number;
+  realized_pnl: number;
+  open_positions: number;
+  trades_today: number;
+  month_llm_usd: number;
+  llm_budget_usd: number;
+  last_scan_at: string | null;
+  decisions: number;
+  filled: number;
+  vetoed: number;
+  blocked: number;
+};
+
+export type ScanRun = {
+  id: string;
+  mode: string;
+  desk_key: string;
+  bar_ts: string | null;
+  started_at: string;
+  finished_at: string | null;
+  symbols: number;
+  candidates: number;
+  error: string | null;
+};
+
+export type Costs = {
+  month_start: string;
+  month_total_usd: number;
+  by_agent: {
+    agent_key: string;
+    model: string;
+    runs: number;
+    cost_usd: number;
+    input_tokens: number;
+    output_tokens: number;
+    failed: number;
+  }[];
+  daily: { day: string; cost_usd: number; runs: number }[];
+};
+
+export type DailyCharts = {
+  since: string;
+  days: number;
+  decisions: { day: string; status: DecisionStatus; n: number }[];
+  pnl: { day: string; net_pnl: number; wins: number; closed: number }[];
+};
+
+const LIVE = 10_000;
+
+export function useFirmStatus() {
+  return useQuery({ queryKey: ["firm", "status"], queryFn: () => request<FirmStatus>("/firm/status"), refetchInterval: LIVE });
+}
+
+export function useDecisions(day?: string) {
+  const qs = day ? `?day=${day}` : "";
+  return useQuery({
+    queryKey: ["decisions", day ?? "all"],
+    queryFn: () => request<DecisionRow[]>(`/decisions${qs}`),
+    refetchInterval: LIVE,
+  });
+}
+
+export function useDecision(id: string) {
+  return useQuery({ queryKey: ["decision", id], queryFn: () => request<DecisionDetail>(`/decisions/${id}`) });
+}
+
+export function usePositions(status: "open" | "closed" | "all", day?: string) {
+  const qs = new URLSearchParams({ status });
+  if (day) qs.set("day", day);
+  return useQuery({
+    queryKey: ["positions", status, day ?? "all"],
+    queryFn: () => request<Position[]>(`/positions?${qs}`),
+    refetchInterval: status === "open" ? 5_000 : LIVE,
+  });
+}
+
+export function useAgentRuns(agent?: string) {
+  const qs = agent ? `?agent=${agent}` : "";
+  return useQuery({ queryKey: ["agent-runs", agent ?? "*"], queryFn: () => request<AgentRun[]>(`/agent-runs${qs}`) });
+}
+
+export function useScans() {
+  return useQuery({ queryKey: ["scans"], queryFn: () => request<ScanRun[]>("/scans"), refetchInterval: LIVE });
+}
+
+export function useCosts() {
+  return useQuery({ queryKey: ["costs"], queryFn: () => request<Costs>("/costs"), refetchInterval: 30_000 });
+}
+
+export function useDailyCharts(days = 14) {
+  return useQuery({ queryKey: ["charts", days], queryFn: () => request<DailyCharts>(`/charts/daily?days=${days}`) });
+}
+
+export function useScanNow(desk: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      request<{ symbols: number; candidates: number; decisions: string[]; errors: string[] }>(`/desks/${desk}/scan`, {
+        method: "POST",
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["decisions"] });
+      void qc.invalidateQueries({ queryKey: ["positions"] });
+      void qc.invalidateQueries({ queryKey: ["firm"] });
+      void qc.invalidateQueries({ queryKey: ["scans"] });
+    },
+  });
+}
+
+export type RecorderRun = {
+  id: string;
+  kind: "eod" | "chain";
+  started_at: string;
+  finished_at: string | null;
+  contracts: number;
+  bars: number;
+  snapshots: number;
+  errors: number;
+  first_error: string | null;
+};
+
+export function useRecorderRuns() {
+  return useQuery({ queryKey: ["recorder-runs"], queryFn: () => request<RecorderRun[]>("/recorder-runs"), refetchInterval: 30_000 });
+}
+
+// ------------------------------------------------------------ account ---
+
+export type AccountState = {
+  snapshot: {
+    taken_at: string;
+    available_cash: number | null;
+    collateral: number | null;
+    utilised: number | null;
+    broker_day_pnl: number | null;
+    paper_day_pnl: number;
+    broker_error: string | null;
+  } | null;
+  balance: number | null;
+  loss_limit_inr: number | null;
+  paper_capital_inr: number;
+  paper_loss_limit_inr: number | null;
+  guard: { enabled: boolean; watch_broker_pnl: boolean; watch_paper_pnl: boolean; flatten_on_halt: boolean };
+  halt: { session_date: string; halted_at: string; source: string; reason: string; flattened: number;
+          resumed_at: string | null; resumed_by: string | null } | null;
+  halted: boolean;
+};
+
+export type RunnerState = {
+  embedded: boolean;
+  running: boolean | null;
+  last_step_at?: string | null;
+  last_error?: string | null;
+  live_desks?: string[];
+  db: { last_scan_at: string | null; last_guard_at: string | null; last_record_at: string | null };
+};
+
+export function useAccount() {
+  return useQuery({ queryKey: ["account"], queryFn: () => request<AccountState>("/account"), refetchInterval: 10_000 });
+}
+
+export function useRunner() {
+  return useQuery({ queryKey: ["runner"], queryFn: () => request<RunnerState>("/runner"), refetchInterval: 10_000 });
+}
+
+export function useResumeTrading() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request<{ resumed: boolean }>("/account/resume", { method: "POST" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["account"] });
+      void qc.invalidateQueries({ queryKey: ["activity"] });
+    },
+  });
+}
+
+// ------------------------------------------------------------ live status ---
+
+export type DeskStatus = {
+  desk_key: string;
+  name: string;
+  instrument: "equity" | "futures" | "options";
+  enabled: boolean;
+  timeframe: string;
+  session_open: string;
+  session_close: string;
+  last_entry: string;
+  square_off: string;
+  trading_day: boolean;
+  in_session: boolean;
+  entries_open: boolean;
+  next_scan_at: string | null;
+  watchlist: string[];
+  analyst_agent: string | null;
+  scans_today: number;
+  candidates_today: number;
+  decisions_today: number;
+  filled_today: number;
+  last_scan_at: string | null;
+  doing: string | null;
+};
+
+export type AgentStatusValue = "working" | "on_duty" | "scheduled" | "off_duty" | "unassigned" | "not_scheduled" | "disabled";
+
+export type AgentStatus = {
+  key: string;
+  name: string;
+  title: string;
+  role: string;
+  model: string;
+  status: AgentStatusValue;
+  doing: { doing: string; since: string } | null;
+  duty: string;
+  desks: string[];
+  next: string | null;
+  note: string;
+  runs_today: number;
+  cost_today: number;
+  last_run: { created_at: string; purpose: string; status: string; action: string | null; decision_id: string | null; symbol: string | null } | null;
+};
+
+export function useDesksStatus() {
+  return useQuery({ queryKey: ["desks-status"], queryFn: () => request<DeskStatus[]>("/desks/status"), refetchInterval: 5_000 });
+}
+
+export function useAgentsStatus() {
+  return useQuery({ queryKey: ["agents-status"], queryFn: () => request<AgentStatus[]>("/agents/status"), refetchInterval: 3_000 });
+}
+
+// ---------------------------------------------------------------- journal ---
+
+export type JournalEntry = {
+  id: string;
+  created_at: string;
+  grade: "good" | "acceptable" | "poor";
+  summary: string;
+  entry_timing: string;
+  exit_timing: string;
+  lesson: string;
+  tags: string[];
+  decision_id: string | null;
+  position_id: string;
+  desk_key: string;
+  symbol: string;
+  underlying: string | null;
+  instrument: string;
+  side: string;
+  qty: number;
+  entry_price: number;
+  exit_price: number;
+  exit_reason: string;
+  opened_at: string;
+  closed_at: string;
+  net_pnl: number;
+  setup: string | null;
+  score: number | null;
+};
+
+export type JournalStats = {
+  pending: number;
+  by_desk_setup: { desk_key: string; setup: string; trades: number; wins: number; net: number; charges: number;
+                   avg_win: number; avg_loss: number; expectancy: number; journaled: number }[];
+};
+
+export function useJournal() {
+  return useQuery({ queryKey: ["journal"], queryFn: () => request<JournalEntry[]>("/journal"), refetchInterval: 30_000 });
+}
+
+export function useJournalStats() {
+  return useQuery({ queryKey: ["journal-stats"], queryFn: () => request<JournalStats>("/journal/stats"), refetchInterval: 30_000 });
+}
+
+export function useRunJournal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request<{ written: number; failed: number; skipped_reason: string | null }>("/journal/run", { method: "POST" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["journal"] });
+      void qc.invalidateQueries({ queryKey: ["journal-stats"] });
+    },
+  });
+}
+
+// ---------------------------------------------------------------- broker ---
+
+export type BrokerHolding = { symbol: string; exchange: string; product: string; quantity: number; pnl: number; pnlpercent: number };
+export type BrokerPosition = { symbol: string; exchange: string; product: string; quantity: string; average_price: string; ltp: string; pnl: string };
+
+export function useBrokerHoldings() {
+  return useQuery({
+    queryKey: ["broker-holdings"],
+    queryFn: () => request<{ holdings: BrokerHolding[]; statistics: Record<string, number> }>("/broker/holdings"),
+    refetchInterval: 60_000,
+    retry: 0,
+  });
+}
+
+export function useBrokerPositions() {
+  return useQuery({ queryKey: ["broker-positions"], queryFn: () => request<BrokerPosition[]>("/broker/positions"), refetchInterval: 30_000, retry: 0 });
+}
+
+// -------------------------------------------------------------- long-term ---
+
+export type LtHolding = {
+  symbol: string; qty: number; avg_cost: number; last_price: number; last_price_at: string | null; opened_at: string;
+  conviction: number | null; thesis: string | null; invalidation: string | null;
+  value: number; weight_pct: number; pnl: number; pnl_pct: number; sector: string;
+};
+
+export type LtBook = {
+  capital: number; cash: number; invested: number; value: number; book_value: number; pnl: number; pnl_pct: number;
+  charges: number; holdings: LtHolding[];
+};
+
+export type LtOrder = {
+  id: string; created_at: string; run_id: string | null; symbol: string; side: "BUY" | "SELL"; qty: number;
+  est_price: number; notional: number; target_weight_pct: number | null; action: string; reason: string;
+  status: "pending_approval" | "approved" | "rejected" | "filled" | "cancelled"; approval_required: boolean;
+  decided_at: string | null; decided_by: string | null; fill_price: number | null; filled_at: string | null;
+  charges: number | null;
+};
+
+export type LtRun = {
+  id: string; started_at: string; finished_at: string | null; trigger: string; status: "running" | "succeeded" | "failed";
+  screened: number; shortlisted: number; orders: number; pm_summary: string | null; mode: string; error: string | null;
+};
+
+export type LtScreenRow = {
+  symbol: string; rank: number | null; score: number | null; eligible: boolean; shortlisted: boolean;
+  metrics: Record<string, number | boolean | string | null>;
+};
+
+export type LtThesis = { symbol: string; conviction: number; thesis: string; risks: string[]; invalidation: string };
+
+export type LtRunDetail = LtRun & { screen: LtScreenRow[]; theses: LtThesis[]; orders: LtOrder[] };
+
+export function useLtBook() {
+  return useQuery({ queryKey: ["lt", "book"], queryFn: () => request<LtBook>("/longterm/book"), refetchInterval: 30_000 });
+}
+
+export function useLtRuns() {
+  return useQuery({ queryKey: ["lt", "runs"], queryFn: () => request<LtRun[]>("/longterm/runs"), refetchInterval: 10_000 });
+}
+
+export function useLtRun(id: string | undefined) {
+  return useQuery({
+    queryKey: ["lt", "run", id],
+    queryFn: () => request<LtRunDetail>(`/longterm/runs/${id}`),
+    enabled: !!id,
+    refetchInterval: 15_000,
+  });
+}
+
+export function useLtOrders(status?: LtOrder["status"]) {
+  const qs = status ? `?status=${status}` : "";
+  return useQuery({ queryKey: ["lt", "orders", status ?? "all"], queryFn: () => request<LtOrder[]>(`/longterm/orders${qs}`), refetchInterval: 10_000 });
+}
+
+export function useDecideOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; approve: boolean }) =>
+      request<{ status: string }>(`/longterm/orders/${v.id}/${v.approve ? "approve" : "reject"}`, { method: "POST" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["lt"] });
+      void qc.invalidateQueries({ queryKey: ["activity"] });
+    },
+  });
+}
+
+export function useRebalanceNow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request<{ started: boolean }>("/longterm/run", { method: "POST" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["lt"] }),
+  });
+}
+
+export type ChainSummary = {
+  underlying: string; exchange: string; expiry: string; taken_at: string; underlying_ltp: number; atm_strike: number;
+  strikes: number; pcr_oi: number | null; max_call_oi_strike: number | null; max_put_oi_strike: number | null;
+  atm_ce_iv: number | null; atm_pe_iv: number | null; atm_ce_ltp: number | null; atm_pe_ltp: number | null;
+};
+
+export function useLatestChains() {
+  return useQuery({
+    queryKey: ["chains", "latest"],
+    queryFn: () => request<{ chains: ChainSummary[]; snapshots_today: number }>("/chains/latest"),
+    refetchInterval: 30_000,
+  });
+}
+
+// ------------------------------------------------------------------ auth ---
+
+export type AuthUser = { username: string; email: string };
+export type AuthStatus = { enabled: boolean; needs_setup: boolean; user: AuthUser | null };
+
+export function useAuthStatus() {
+  return useQuery({ queryKey: ["auth"], queryFn: () => request<AuthStatus>("/auth/status"), staleTime: 60_000, retry: false });
+}
+
+export function useAuthAction<B>(path: "/auth/login" | "/auth/setup" | "/auth/logout") {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: B) => request<{ ok: boolean }>(path, { method: "POST", body: JSON.stringify(body ?? {}) }),
+    onSuccess: () => {
+      if (path === "/auth/logout") qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
+      void qc.invalidateQueries();
+    },
+  });
+}

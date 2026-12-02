@@ -1,0 +1,28 @@
+[Unit]
+Description=Orion paper-trading firm (API + dashboard + firm runner)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=orion
+Group=orion
+WorkingDirectory=/opt/orion/services/firm
+EnvironmentFile=/etc/orion/orion.env
+# One process only: the firm runner lives inside it.
+ExecStart=/opt/orion/services/firm/.venv/bin/uvicorn --factory orion.api.app:create_app \
+  --host 127.0.0.1 --port 8110 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=always
+RestartSec=5
+# Share the box politely with OpenAlgo.
+MemoryHigh=700M
+MemoryMax=1G
+Nice=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/orion
+
+[Install]
+WantedBy=multi-user.target

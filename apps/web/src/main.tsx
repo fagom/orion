@@ -1,0 +1,72 @@
+import "./index.css";
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { createBrowserRouter, RouterProvider } from "react-router-dom";
+
+import { Layout } from "@/components/layout/Layout";
+import { AuthGate } from "@/pages/Auth";
+import { ActivityPage } from "@/pages/Activity";
+import { AgentDetailPage, AgentsPage } from "@/pages/Agents";
+import { ConfigEntityPage, ConfigIndexPage, ConfigKindPage } from "@/pages/Config";
+import { Dashboard } from "@/pages/Dashboard";
+import { DeskDetailPage, DesksPage } from "@/pages/Desks";
+import { JournalPage } from "@/pages/Journal";
+import { OrgPage } from "@/pages/Org";
+import { PortfolioPage } from "@/pages/Portfolio";
+import { InboxPage } from "@/pages/Inbox";
+import {
+  CostsPage,
+  DecisionDetailPage,
+  DecisionsPage,
+  FloorPage,
+  PositionsPage,
+  RoutinesPage,
+  StrategiesPage,
+} from "@/pages/Trading";
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 5_000, retry: 1, refetchOnWindowFocus: true } },
+});
+
+const router = createBrowserRouter([
+  {
+    element: (
+      <AuthGate>
+        <Layout />
+      </AuthGate>
+    ),
+    children: [
+      { path: "/", element: <Dashboard /> },
+      { path: "/inbox", element: <InboxPage /> },
+      { path: "/floor", element: <FloorPage /> },
+      { path: "/decisions", element: <DecisionsPage /> },
+      { path: "/decisions/:id", element: <DecisionDetailPage /> },
+      { path: "/positions", element: <PositionsPage /> },
+      { path: "/portfolio", element: <PortfolioPage /> },
+      { path: "/journal", element: <JournalPage /> },
+      { path: "/routines", element: <RoutinesPage /> },
+      { path: "/strategies", element: <StrategiesPage /> },
+      { path: "/costs", element: <CostsPage /> },
+      { path: "/agents", element: <AgentsPage /> },
+      { path: "/agents/:key", element: <AgentDetailPage /> },
+      { path: "/org", element: <OrgPage /> },
+      { path: "/desks", element: <DesksPage /> },
+      { path: "/desks/:key", element: <DeskDetailPage /> },
+      { path: "/config", element: <ConfigIndexPage /> },
+      { path: "/config/:kind", element: <ConfigKindPage /> },
+      { path: "/config/:kind/:key", element: <ConfigEntityPage /> },
+      { path: "/settings", element: <ConfigIndexPage only={["system"]} /> },
+      { path: "/activity", element: <ActivityPage /> },
+    ],
+  },
+]);
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  </StrictMode>,
+);

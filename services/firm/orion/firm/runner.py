@@ -1,0 +1,342 @@
+"""The live firm: scans each desk at its bar closes, watches open paper positions,
+runs the account guard, and records market data, all on its own.
+
+Runs inside the API process when the app is started with `./orion start`
+(ORION_RUN_FIRM=1), or standalone:
+
+    uv run python -m orion.firm.runner
+
+Config is re-read every step, so dashboard changes apply at the next boundary
+(a scan already running finishes on the config it started with). OpenAlgo is
+only ever read.
+"""
+
+from __future__ import annotations
+
+import logging
+import signal
+import threading
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
+
+from sqlalchemy import Engine, text
+
+from orion.config.schema import AccountGuardConfig, LongTermConfig, RecorderConfig
+from orion.config.snapshot import load_snapshot
+from orion.config.store import ConfigStore, seed_defaults
+from orion.data.candles import IST, CandleStore, interval_delta
+from orion.data.openalgo_client import OpenAlgoError, OpenAlgoReadClient
+from orion.data.recorder import Recorder
+from orion.db import get_engine
+from orion.firm.instruments import LiveExpiries, LiveOptionPicker
+from orion.firm.intraday import IntradayEngine
+from orion.firm.journal import write_journal
+from orion.firm.ledger import DbLedger
+from orion.firm.market import OpenAlgoMarket
+from orion.firm.review import Reviewer
+from orion.llm.gateway import AnthropicAdapter, Gateway
+from orion.longterm.desk import LongTermDesk, rebalance_due
+from orion.risk.guard import AccountGuard
+from orion.settings import get_settings
+
+log = logging.getLogger("orion.runner")
+
+
+def _hhmm(s: str) -> time:
+    h, m = s.split(":")
+    return time(int(h), int(m))
+
+
+def build_reviewer(ledger, on_activity=None) -> Reviewer | None:
+    key = get_settings().anthropic_api_key.get_secret_value()
+    if not key:
+        log.warning("ORION_ANTHROPIC_API_KEY is not set: agent review falls back to the strict threshold")
+        return None
+    return Reviewer(Gateway({"anthropic": AnthropicAdapter(key)}), ledger, on_activity)
+
+
+class Holidays:
+    """Exchange holidays from OpenAlgo, fetched once per year. MCX and NSE close on different days."""
+
+    def __init__(self, client: OpenAlgoReadClient):
+        self.client = client
+        self._by_year: dict[int, list[dict]] = {}
+
+    def is_trading_day(self, d: date, exchange: str = "NSE") -> bool:
+        if d.weekday() >= 5:
+            return False
+        if d.year not in self._by_year:
+            try:
+                rows = self.client.holidays(d.year) or []
+                self._by_year[d.year] = [r for r in rows if isinstance(r, dict)]
+            except OpenAlgoError as e:
+                log.warning("Holiday calendar unavailable (%s); assuming %s is a trading day", e, d)
+                return True
+        segment = "MCX" if exchange == "MCX" else "NSE"
+        return not any(r.get("date") == d.isoformat() and segment in (r.get("closed_exchanges") or [])
+                       for r in self._by_year[d.year])
+
+
+def recording_due(now: datetime, eod_time: str, last_eod: datetime | None) -> bool:
+    """True when the most recent weekday recording time has passed without a finished EOD recording since.
+    Catches up after the machine was off at the scheduled time."""
+    t = _hhmm(eod_time)
+    d = now.date()
+    while True:
+        slot = datetime.combine(d, t, IST)
+        if d.weekday() < 5 and slot <= now:
+            break
+        d -= timedelta(days=1)
+    return last_eod is None or last_eod < slot
+
+
+def paper_capital(snap) -> float:
+    """Total capital of the enabled intraday paper desks."""
+    return sum(snap.desk_capital(k) for k, d in snap.desks.items() if d.enabled and d.book == "intraday")
+
+
+@dataclass
+class RunnerStatus:
+    started_at: datetime | None = None
+    last_step_at: datetime | None = None
+    last_error: str | None = None
+    live_desks: list[str] = field(default_factory=list)
+    last_scan: dict[str, str] = field(default_factory=dict)
+    last_guard_at: datetime | None = None
+    last_record_at: datetime | None = None
+    last_journal_at: datetime | None = None
+    running: bool = False
+    #: what is happening right now: "agent-key" or "desk:key" -> {"doing": str, "since": iso}
+    activity: dict[str, dict] = field(default_factory=dict)
+
+    def set_activity(self, who: str, doing: str | None) -> None:
+        if doing is None:
+            self.activity.pop(who, None)
+        else:
+            self.activity[who] = {"doing": doing, "since": datetime.now(IST).isoformat()}
+
+    def as_dict(self) -> dict:
+        iso = lambda d: d.isoformat() if d else None  # noqa: E731
+        return {"running": self.running, "started_at": iso(self.started_at), "last_step_at": iso(self.last_step_at),
+                "last_error": self.last_error, "live_desks": self.live_desks, "last_scan": self.last_scan,
+                "last_guard_at": iso(self.last_guard_at), "last_record_at": iso(self.last_record_at),
+                "last_journal_at": iso(self.last_journal_at), "activity": dict(self.activity)}
+
+
+def chain_slot(session_open: datetime, now: datetime, every_min: int) -> datetime:
+    """The latest clock-aligned slot at or before `now`: open, open+N, open+2N… (09:15, 09:30, 09:45 for 15)."""
+    step = timedelta(minutes=every_min)
+    return session_open + ((now - session_open) // step) * step
+
+
+class FirmRunner:
+    def __init__(self, engine: Engine | None = None):
+        self.engine = engine or get_engine()
+        self.store = ConfigStore(self.engine)
+        seed_defaults(self.store)
+        self.client = OpenAlgoReadClient()
+        self.ledger = DbLedger(self.engine, mode="live")
+        self.status = RunnerStatus()
+        self.reviewer = build_reviewer(self.ledger, self.status.set_activity)
+        self.firm = IntradayEngine(self.ledger, OpenAlgoMarket(self.client, CandleStore(self.engine)),
+                                   self.reviewer, LiveExpiries(self.client), LiveOptionPicker(self.client),
+                                   on_activity=self.status.set_activity)
+        self.guard = AccountGuard(self.client, self.ledger, self.engine)
+        self.holidays = Holidays(self.client)
+        self._journaled: set[tuple[date, str]] = set()
+        self.longterm = LongTermDesk(self.engine, self.client, self.reviewer)
+        self._lt_thread: threading.Thread | None = None
+        self._last_lt_fill = datetime.min.replace(tzinfo=IST)
+        self._last_lt_mark = datetime.min.replace(tzinfo=IST)
+        self.stop_event = threading.Event()
+        self._scanned: dict[str, datetime] = {}
+        self._last_check = datetime.min.replace(tzinfo=IST)
+        self._last_guard = datetime.min.replace(tzinfo=IST)
+        # The last clock slot (e.g. 09:30) that got a chain snapshot; persisted so restarts don't re-snapshot.
+        with self.engine.connect() as c:
+            last_chain = c.execute(text("select max(started_at) from recorder_runs where kind = 'chain'")).scalar_one()
+        self._chain_slot: datetime | None = last_chain.astimezone(IST) if last_chain else None
+
+    # ---------------------------------------------------------------- loop
+    def run_forever(self) -> None:
+        self.status.running, self.status.started_at = True, datetime.now(IST)
+        log.info("Orion firm runner started")
+        try:
+            while not self.stop_event.is_set():
+                sleep_s = 1.0
+                try:
+                    sleep_s = self.step(datetime.now(IST))
+                    self.status.last_error = None
+                except Exception as e:
+                    log.exception("Runner step failed; continuing")
+                    self.status.last_error = f"{type(e).__name__}: {e}"[:500]
+                self.status.last_step_at = datetime.now(IST)
+                self.stop_event.wait(sleep_s)
+        finally:
+            self.status.running = False
+            self.client.close()
+            log.info("Orion firm runner stopped")
+
+    def step(self, now: datetime) -> float:
+        """One pass. Returns seconds to sleep before the next."""
+        snap = load_snapshot(self.store)
+        rec_cfg = RecorderConfig.model_validate(self.store.get("recorder").data)
+        guard_cfg = AccountGuardConfig.model_validate(self.store.get("guard").data)
+
+        # 1. data recorder (expired contracts vanish from the broker overnight)
+        if rec_cfg.enabled and recording_due(now, rec_cfg.eod_time, self._last_eod()):
+            rec = Recorder(self.client, self.engine, rec_cfg)
+            rec.record_eod(now.date())
+            rec.archive_chains(now)
+            self.status.last_record_at = now
+
+        # 2. which desks are in session (each desk has its own hours and exchange holidays)
+        live: dict[str, datetime] = {}
+        for key, desk in snap.desks.items():
+            if not desk.enabled or desk.book != "intraday":
+                continue
+            ses = snap.session(key)
+            d_open = datetime.combine(now.date(), _hhmm(ses.open), IST)
+            d_close = datetime.combine(now.date(), _hhmm(ses.close), IST)
+            if d_open <= now <= d_close + timedelta(minutes=1) and self.holidays.is_trading_day(now.date(),
+                                                                                               desk.exchange):
+                live[key] = d_open
+        self.status.live_desks = sorted(live)
+        nse_open = datetime.combine(now.date(), _hhmm(snap.firm.market_open), IST)
+        nse_close = datetime.combine(now.date(), _hhmm(snap.firm.market_close), IST)
+        nse_session = nse_open <= now <= nse_close and self.holidays.is_trading_day(now.date(), "NSE")
+
+        if rec_cfg.enabled and nse_session and rec_cfg.chain_snapshot_min > 0:
+            slot = chain_slot(nse_open, now, rec_cfg.chain_snapshot_min)
+            if self._chain_slot is None or self._chain_slot < slot:
+                self._chain_slot = slot
+                Recorder(self.client, self.engine, rec_cfg).snapshot_chains()
+
+        # 2a. long-term desk: weekly rebalance in its own thread; fills and marks during NSE hours
+        lt_cfg = LongTermConfig.model_validate(self.store.get("longterm").data)
+        if lt_cfg.enabled:
+            self._longterm(snap, lt_cfg, now, nse_session)
+
+        # 2b. trade journal after each session closes (NSE, then MCX)
+        for slot in (snap.routines.eod_journal_time, snap.routines.evening_journal_time):
+            if now.weekday() < 5 and now.time() >= _hhmm(slot) and (now.date(), slot) not in self._journaled:
+                self._journaled.add((now.date(), slot))
+                res = write_journal(self.engine, self.reviewer, snap, now)
+                self.status.last_journal_at = now
+                log.info("Journal %s: %d entries written, %d failed%s", slot, res.written, res.failed,
+                         f" ({res.skipped_reason})" if res.skipped_reason else "")
+
+        has_open = bool(self.ledger.open_positions())
+        if not live and not has_open:
+            return 30.0
+
+        # 3. account guard: the day's hard stop
+        if guard_cfg.enabled and (now - self._last_guard).total_seconds() >= guard_cfg.check_every_s:
+            self._last_guard = now
+            res = self.guard.check(guard_cfg, now, flatten=lambda: self.firm.flatten(snap, now),
+                                   paper_capital=paper_capital(snap))
+            self.status.last_guard_at = now
+            if res.halted:
+                log.warning("TRADING HALTED for %s: %s (closed %d paper positions)", now.date(), res.reason,
+                            res.flattened)
+
+        # 4. positions: stops, targets, square-off
+        if has_open and (now - self._last_check).total_seconds() >= snap.routines.quote_poll_s:
+            for pid in self.firm.monitor(snap, now):
+                log.info("Closed position %s", pid)
+            self._last_check = now
+
+        # 5. scans at each desk's bar close
+        for key, d_open in live.items():
+            desk = snap.desks[key]
+            step = interval_delta(desk.timeframe)
+            boundary = d_open + ((now - d_open) // step) * step
+            due = boundary > d_open and now >= boundary + timedelta(seconds=snap.routines.scan_delay_s)
+            if due and self._scanned.get(key) != boundary:
+                self._scanned[key] = boundary
+                res = self.firm.scan(snap, key, now)
+                self.status.last_scan[key] = now.isoformat()
+                log.info("Scan %s @%s: %d symbols, %d candidates, %d decisions%s", key, boundary.strftime("%H:%M"),
+                         res.symbols, res.candidates, len(res.decisions),
+                         f", {len(res.errors)} errors" if res.errors else "")
+        return 1.0
+
+    def start_longterm_run(self, snap, cfg: LongTermConfig, trigger: str) -> bool:
+        """Start a rebalance in the background unless one is already running."""
+        if self._lt_thread is not None and self._lt_thread.is_alive():
+            return False
+
+        def work():
+            self.status.set_activity("desk:longterm", "rebalancing")
+            try:
+                res = self.longterm.run(snap, cfg, datetime.now(IST), trigger)
+                log.info("Long-term rebalance (%s): %d screened, %d shortlisted, %d orders, mode %s%s", trigger,
+                         res.screened, res.shortlisted, len(res.orders), res.mode,
+                         f", error: {res.error}" if res.error else "")
+            finally:
+                self.status.set_activity("desk:longterm", None)
+
+        self._lt_thread = threading.Thread(target=work, name="orion-longterm", daemon=True)
+        self._lt_thread.start()
+        return True
+
+    def _longterm(self, snap, cfg: LongTermConfig, now: datetime, nse_session: bool) -> None:
+        with self.engine.connect() as c:
+            last = c.execute(text("select max(started_at) from lt_runs where trigger = 'schedule'")).scalar_one()
+        if rebalance_due(now, cfg.rebalance_day, cfg.rebalance_time, last):
+            self.start_longterm_run(snap, cfg, "schedule")
+        if not nse_session:
+            return
+        open_t = datetime.combine(now.date(), _hhmm(snap.firm.market_open), IST)
+        if now >= open_t + timedelta(minutes=5) and (now - self._last_lt_fill).total_seconds() >= 60:
+            self._last_lt_fill = now
+
+            def quote(sym: str) -> float | None:
+                try:
+                    q = self.client.quotes(sym, "NSE")
+                    return float(q.get("ltp")) if isinstance(q, dict) and q.get("ltp") else None
+                except OpenAlgoError:
+                    return None
+
+            n = self.longterm.execute_approved(snap, quote, now)
+            if n:
+                log.info("Long-term book: filled %d orders", n)
+        if (now - self._last_lt_mark).total_seconds() >= 900:
+            self._last_lt_mark = now
+            held = list(self.longterm.holdings())
+            if held:
+                try:
+                    data = self.client.multiquotes([(h, "NSE") for h in held])
+                    rows = data if isinstance(data, list) else data.get("results", [])
+                    self.longterm.mark({r["symbol"]: float(r["data"]["ltp"]) for r in rows
+                                        if r.get("symbol") and (r.get("data") or {}).get("ltp")}, now)
+                except OpenAlgoError as e:
+                    log.warning("Could not mark long-term holdings: %s", e)
+
+    def _last_eod(self) -> datetime | None:
+        with self.engine.connect() as c:
+            return c.execute(text(
+                "select max(started_at) from recorder_runs where kind = 'eod' and finished_at is not null"
+            )).scalar_one()
+
+    # ------------------------------------------------------------ threading
+    def start_thread(self) -> threading.Thread:
+        t = threading.Thread(target=self.run_forever, name="orion-firm", daemon=True)
+        t.start()
+        return t
+
+    def stop(self) -> None:
+        self.stop_event.set()
+
+
+def run() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    runner = FirmRunner()
+    signal.signal(signal.SIGINT, lambda *_: runner.stop())
+    signal.signal(signal.SIGTERM, lambda *_: runner.stop())
+    runner.run_forever()
+
+
+if __name__ == "__main__":
+    run()

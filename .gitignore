@@ -1,0 +1,33 @@
+node_modules/
+build
+
+# Supabase
+.branches
+.temp
+
+# dotenvx
+.env.keys
+.env.local
+.env.*.local
+.env
+
+logs/*
+service.log
+signal-*.json
+
+.next
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Web
+dist/
+*.tsbuildinfo
+.DS_Store
+
+# Orion runtime
+.orion/
+logs/

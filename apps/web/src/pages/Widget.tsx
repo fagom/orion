@@ -70,7 +70,9 @@ export function WidgetPage() {
         <li>Long-press the new widget → <b>Edit Widget</b> → Script: <b>Orion</b>. When Interacting: <b>Open URL</b> opens Orion.</li>
       </ol>
       <p className="mb-8 max-w-2xl text-xs text-muted-foreground">
-        iOS decides how often widgets refresh (usually every 5–15 minutes); the widget shows when it last updated.
+        Small, medium and large sizes each have their own layout; the large one adds desks, agents, recent trades and
+        today's P&amp;L curve. iOS decides how often widgets refresh (usually every 5–15 minutes); the widget shows when
+        it last updated. After an Orion update that changes the widget, create a new key and paste the new script.
       </p>
 
       <SectionTitle>Active keys</SectionTitle>

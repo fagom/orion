@@ -40,6 +40,50 @@ def _today() -> date:
     return datetime.now(IST).date()
 
 
+def _desks_now(request: Request, snap) -> dict[str, dict]:
+    from orion.firm.schedule import desk_schedule
+
+    runner = getattr(request.app.state, "runner", None)
+    check = runner.holidays.is_trading_day if runner is not None else None
+    now = datetime.now(IST)
+    return {k: desk_schedule(snap, k, now, check) for k in snap.desks}
+
+
+def agents_now(request: Request) -> list[dict[str, Any]]:
+    """Every agent with its duty status, live activity and runs today (the Agents page and the phone widget)."""
+    from orion.firm.schedule import agent_duty
+
+    snap = load_snapshot(request.app.state.store)
+    desks = _desks_now(request, snap)
+    runner = getattr(request.app.state, "runner", None)
+    activity = runner.status.activity if runner is not None else {}
+    today = {row["agent_key"]: row for row in _rows(request, """
+        select agent_key, count(*) as runs_today, coalesce(sum(cost_usd), 0) as cost_today
+        from agent_runs where (created_at at time zone 'Asia/Kolkata')::date = :d group by agent_key
+    """, {"d": _today()})}
+    last = {row["agent_key"]: row for row in _rows(request, """
+        select distinct on (ar.agent_key) ar.agent_key, ar.created_at, ar.purpose, ar.status,
+               ar.verdict->>'action' as action, ar.decision_id, d.symbol
+        from agent_runs ar left join decisions d on d.id = ar.decision_id
+        order by ar.agent_key, ar.created_at desc
+    """)}
+    out = []
+    for key, a in snap.agents.items():
+        duty = agent_duty(snap, key, desks, datetime.now(IST))
+        doing = activity.get(key)
+        out.append({
+            "key": key, "name": a.name, "title": a.title, "role": a.role, "model": a.model,
+            "status": "working" if doing else duty["duty"], "doing": doing, **duty,
+            "runs_today": (today.get(key) or {}).get("runs_today", 0),
+            "cost_today": (today.get(key) or {}).get("cost_today", 0.0),
+            "last_run": last.get(key),
+        })
+    order = {"working": 0, "on_duty": 1, "scheduled": 2, "off_duty": 3, "unassigned": 4, "not_scheduled": 5,
+             "disabled": 6}
+    out.sort(key=lambda x: (order.get(x["status"], 9), -(x["runs_today"] or 0), x["name"]))
+    return out
+
+
 def router() -> APIRouter:
     r = APIRouter()
 
@@ -103,14 +147,6 @@ def router() -> APIRouter:
             from scan_runs order by started_at desc limit :limit
         """, {"limit": limit})
 
-    def _desks_now(request: Request, snap) -> dict[str, dict]:
-        from orion.firm.schedule import desk_schedule
-
-        runner = getattr(request.app.state, "runner", None)
-        check = runner.holidays.is_trading_day if runner is not None else None
-        now = datetime.now(IST)
-        return {k: desk_schedule(snap, k, now, check) for k in snap.desks}
-
     @r.get("/desks/status")
     def desks_status(request: Request):
         snap = load_snapshot(request.app.state.store)
@@ -138,37 +174,7 @@ def router() -> APIRouter:
 
     @r.get("/agents/status")
     def agents_status(request: Request):
-        from orion.firm.schedule import agent_duty
-
-        snap = load_snapshot(request.app.state.store)
-        desks = _desks_now(request, snap)
-        runner = getattr(request.app.state, "runner", None)
-        activity = runner.status.activity if runner is not None else {}
-        today = {row["agent_key"]: row for row in _rows(request, """
-            select agent_key, count(*) as runs_today, coalesce(sum(cost_usd), 0) as cost_today
-            from agent_runs where (created_at at time zone 'Asia/Kolkata')::date = :d group by agent_key
-        """, {"d": _today()})}
-        last = {row["agent_key"]: row for row in _rows(request, """
-            select distinct on (ar.agent_key) ar.agent_key, ar.created_at, ar.purpose, ar.status,
-                   ar.verdict->>'action' as action, ar.decision_id, d.symbol
-            from agent_runs ar left join decisions d on d.id = ar.decision_id
-            order by ar.agent_key, ar.created_at desc
-        """)}
-        out = []
-        for key, a in snap.agents.items():
-            duty = agent_duty(snap, key, desks, datetime.now(IST))
-            doing = activity.get(key)
-            out.append({
-                "key": key, "name": a.name, "title": a.title, "role": a.role, "model": a.model,
-                "status": "working" if doing else duty["duty"], "doing": doing, **duty,
-                "runs_today": (today.get(key) or {}).get("runs_today", 0),
-                "cost_today": (today.get(key) or {}).get("cost_today", 0.0),
-                "last_run": last.get(key),
-            })
-        order = {"working": 0, "on_duty": 1, "scheduled": 2, "off_duty": 3, "unassigned": 4, "not_scheduled": 5,
-                 "disabled": 6}
-        out.sort(key=lambda x: (order.get(x["status"], 9), -(x["runs_today"] or 0), x["name"]))
-        return out
+        return agents_now(request)
 
     @r.get("/journal")
     def journal(request: Request, limit: int = Query(100, ge=1, le=1000)):

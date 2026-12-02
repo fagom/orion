@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from orion.api.firm_routes import _desks_now, agents_now
 from orion.config.snapshot import load_snapshot
 from orion.data.candles import IST
 from orion.firm.ledger import DbLedger
@@ -51,6 +52,53 @@ def summary(request: Request) -> dict:
         select symbol, side, qty, entry_price, coalesce(last_price, entry_price) as last, coalesce(multiplier, 1) as m
         from positions where mode = 'live' and closed_at is null order by opened_at desc limit 4
     """)
+    today_pos = _rows(request, """
+        select desk_key, symbol, side, opened_at, closed_at, exit_reason, closed_at is null as open,
+               coalesce(net_pnl, (case when side = 'BUY' then 1 else -1 end)
+                        * (coalesce(exit_price, last_price, entry_price) - entry_price) * qty * coalesce(multiplier, 1))
+                 as pnl
+        from positions
+        where mode = 'live' and ((opened_at at time zone 'Asia/Kolkata')::date = :d or closed_at is null)
+    """, {"d": today})
+    for p in today_pos:
+        p["pnl"] = round(float(p["pnl"] or 0), 2)
+
+    desk_state = _desks_now(request, snap)
+    desks = []
+    for k, d in snap.desks.items():
+        if not d.enabled or d.book != "intraday":
+            continue
+        mine = [p for p in today_pos if p["desk_key"] == k]
+        st = desk_state.get(k) or {}
+        if st.get("in_session"):
+            state = "live" if st.get("entries_open") else "managing"
+        elif st.get("trading_day") and st.get("next_scan_at") and st["next_scan_at"][:10] == today.isoformat():
+            state = "opens " + st["session_open"]
+        else:
+            state = "closed"
+        desks.append({"key": k, "name": d.name, "state": state, "trades": len(mine),
+                      "open": sum(1 for p in mine if p["open"]), "pnl": round(sum(p["pnl"] for p in mine), 2)})
+
+    closed = sorted((p for p in today_pos if not p["open"]), key=lambda p: p["closed_at"])
+    curve, run = [], 0.0
+    for p in closed:
+        run += p["pnl"]
+        curve.append([p["closed_at"].astimezone(IST).strftime("%H:%M"), round(run, 2)])
+    open_mtm = sum(p["pnl"] for p in today_pos if p["open"])
+    if open_mtm:
+        curve.append([datetime.now(IST).strftime("%H:%M"), round(run + open_mtm, 2)])
+    wins = sum(1 for p in closed if p["pnl"] > 0)
+
+    recent = sorted(today_pos, key=lambda p: (not p["open"], -(p["closed_at"] or p["opened_at"]).timestamp()))[:6]
+    trades = [{"symbol": p["symbol"], "side": p["side"], "open": p["open"], "exit_reason": p["exit_reason"],
+               "time": (p["closed_at"] or p["opened_at"]).astimezone(IST).strftime("%H:%M"), "pnl": p["pnl"]}
+              for p in recent]
+
+    agents = [{"key": x["key"], "name": x["name"], "status": x["status"], "doing": (x.get("doing") or {}).get("doing"),
+               "runs_today": x["runs_today"]} for x in agents_now(request)]
+    llm_today = _rows(request, "select coalesce(sum(cost_usd), 0) as c from agent_runs "
+                               "where (created_at at time zone 'Asia/Kolkata')::date = :d", {"d": today})[0]["c"]
+
     a = acct[0] if acct else None
     balance = sum(float(a.get(k) or 0) for k in ("available_cash", "utilised", "collateral")) if a else None
     return {
@@ -69,6 +117,12 @@ def summary(request: Request) -> dict:
         "positions": [{"symbol": p["symbol"], "side": p["side"],
                        "pnl": round((1 if p["side"] == "BUY" else -1) * (float(p["last"]) - float(p["entry_price"]))
                                     * p["qty"] * float(p["m"]), 2)} for p in opened],
+        "desks": desks,
+        "trades": trades,
+        "curve": curve,
+        "win_rate": round(wins / len(closed), 3) if closed else None,
+        "agents": agents,
+        "llm_usd_today": round(float(llm_today), 4),
     }
 
 

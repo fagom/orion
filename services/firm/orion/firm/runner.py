@@ -149,7 +149,7 @@ class FirmRunner:
         self.firm = IntradayEngine(self.ledger, OpenAlgoMarket(self.client, CandleStore(self.engine)),
                                    self.reviewer, LiveExpiries(self.client), LiveOptionPicker(self.client),
                                    on_activity=self.status.set_activity, on_trade=self.alerts.on_trade,
-                                   chains=LiveChainSource(self.client))
+                                   chains=LiveChainSource(self.client, self.engine))
         self.guard = AccountGuard(self.client, self.ledger, self.engine)
         self.holidays = Holidays(self.client)
         self._journaled: set[tuple[date, str]] = set()

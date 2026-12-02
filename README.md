@@ -132,6 +132,10 @@ commodity's options are written on) and buy one lot of an option. Which option i
 2. **Options Strategist** (agent) picks one eligible contract, or **skips** the trade when nothing is worth the
    decay and spread. A skip is recorded as a vetoed decision with its reasons. If the strategist is off, out of
    budget or answers with something unusable, a rule picks the best eligible row (the mini when preferred).
+   Alongside, Orion summarises the **whole chain** of the nearest expiry (`firm/chain_context.py`): OI walls ahead
+   of and behind the entry in R, whether the target lies beyond the wall, PCR and its change today, ATM OI change,
+   max pain, ATM IV rank and skew. These are facts for the agents and are stored on every decision; they filter
+   nothing until `orion.backtest.chain_study` shows a pattern that holds.
 3. The desk analyst reviews the chosen option with its Greeks; the risk gate checks the premium cap; the
    underlying's stop and target become premium levels via delta.
 

@@ -30,6 +30,32 @@ strike from ITM2 to OTM3 it computes:
 | Premium cap | 1 lot must fit within 10% of desk capital |
 | Expected value | decay must not exceed the expected gain |
 
+## Chain context (the whole chain)
+
+Alongside the per-strike table, Orion reads the **nearest expiry** (where most open interest sits, 15 strikes each
+side) and summarises what the whole chain says about the trade (`firm/chain_context.py`):
+
+| Fact | Meaning |
+|---|---|
+| OI walls | Strikes with the most call OI (resistance) and put OI (support) |
+| Wall ahead / behind | The nearest heavy wall (≥ 60% of the side's max OI) in the trade's direction and behind it, in R from the entry |
+| Target beyond the wall | Whether the signal's target sits past the wall ahead |
+| PCR | Put/call open interest, and its change since the first snapshot today |
+| ATM OI change today | Calls and puts written or closed at the money since the morning |
+| Max pain | The expiry price where option buyers collectively lose the most |
+| ATM IV, IV rank, skew | Implied volatility now, its percentile over the last 10 days (needs 5+ days of snapshots), and OTM put IV minus OTM call IV |
+
+The context goes to the Options Strategist and the desk analyst as facts, and is stored on every options
+decision. It does **not** filter trades yet: whether, say, "skip when the target lies beyond the call wall" helps
+is measured first, with
+
+```sh
+uv run python -m orion.backtest.chain_study --from 2026-12-02
+```
+
+which groups closed options trades by each context fact, split into two halves of the period. A filter is
+switched on only once a bucket has enough trades and the same sign in both halves.
+
 ## 2. The Options Strategist (agent)
 
 The strategist reads the signal and the filtered table, weighs delta against decay, IV against the expected

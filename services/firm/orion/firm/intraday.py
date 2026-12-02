@@ -41,6 +41,7 @@ class Selection:
     contract: OptionContract | None
     row: ChainRow | None
     steps: list[ReviewStep]
+    context: dict | None = None  # chain-level context (OI walls, PCR, IV), stored on the decision
 
 
 def _hhmm(s: str) -> time:
@@ -211,10 +212,12 @@ class IntradayEngine:
                        allow_agent: bool) -> "Selection":
         """Which option to buy for this signal: the Options Strategist's pick from the filtered chain, the rule's
         pick when the strategist is unavailable, or none (skip). Without live chains: the desk's fixed offset."""
-        from orion.firm.option_chain import build_table, gather, roots_for, rule_pick, table_for_agent
+        from orion.firm.option_chain import build_table, context_for, gather, roots_for, rule_pick, table_for_agent
 
         desk = snap.desks[desk_key]
         steps: list[ReviewStep] = []
+        context = (context_for(self.chains, tradable.underlying, side=cand.side, entry=cand.entry, stop=cand.stop,
+                               target=cand.target, now=now) if self.chains is not None else None)
         if self.chains is not None and desk.option_strategist:
             try:
                 chains = gather(self.chains, desk, tradable.underlying, now.date())
@@ -237,11 +240,13 @@ class IntradayEngine:
                               "target": cand.target, "time": now.strftime("%Y-%m-%d %H:%M IST"),
                               "session_close": snap.session(desk_key).close, "lots": desk.option_lots,
                               "prefer_mini": desk.option_prefer_mini}
+                    if context and context.get("available"):
+                        signal["chain_context"] = context
                     step, choice = self.reviewer.select_option(snap, signal, table_for_agent(rows), set(eligible), now)
                     if step is not None:
                         steps.append(step)
                     if choice is not None and choice.action == "skip":
-                        return Selection(None, None, steps)
+                        return Selection(None, None, steps, context)
                 if choice is not None:
                     row = eligible[choice.symbol]
                 else:
@@ -254,14 +259,14 @@ class IntradayEngine:
                         rejected = "; ".join(f"{r.root} {r.moneyness} {r.expiry:%d%b}: {r.reason}" for r in rows[:6])
                         steps.append(ReviewStep(None, "strike_selection", "reject", 0.0,
                                                 "No option worth buying: " + (rejected or "no contracts in the chain")))
-                        return Selection(None, None, steps)
+                        return Selection(None, None, steps, context)
                     steps.append(ReviewStep(None, "strike_selection", "deterministic", 1.0,
                                             f"Rule pick ({why}): {row.symbol} {row.moneyness}, delta {row.delta:.2f}, "
                                             f"decays {row.theta_pct_day}%/day, spread {row.spread_pct}%, "
                                             f"premium R/R {row.premium_reward_risk}"))
                 oc = OptionContract(row.symbol, row.exchange, row.root, row.expiry, row.strike, row.option_type,
                                     row.multiplier, row.delta)
-                return Selection(oc, row, steps)
+                return Selection(oc, row, steps, context)
         if self.option_picker is None:
             raise ValueError("options desk without an option picker")
         oc = self.option_picker.pick(tradable.underlying, cand.side, cand.entry, now, desk)
@@ -270,10 +275,11 @@ class IntradayEngine:
         if oc.exchange == "MCX":  # the broker reports MCX lots as 1: the contract spec has the real multiplier
             spec = snap.contracts.get(oc.underlying.upper())
             oc = dc_replace(oc, lot_size=spec.multiplier if spec else oc.lot_size)
-        return Selection(oc, None, steps)
+        return Selection(oc, None, steps, context)
 
     def _option_trade(self, snap: Snapshot, desk_key: str, cand: Candidate, tradable: Tradable, now: datetime,
-                      oc: OptionContract, row: ChainRow | None = None) -> tuple[Candidate, Tradable, float]:
+                      oc: OptionContract, row: ChainRow | None = None,
+                      context: dict | None = None) -> tuple[Candidate, Tradable, float]:
         """Map a signal on the underlying to the chosen option: a call for long signals, a put for short ones.
         The underlying's stop and target become premium levels via delta, capped by the desk's premium stop."""
         from orion.firm.option_chain import row_features
@@ -294,7 +300,8 @@ class IntradayEngine:
                     "option_type": oc.option_type, "strike": oc.strike, "expiry": oc.expiry.isoformat(),
                     "days_to_expiry": (oc.expiry - now.date()).days, "delta": round(oc.delta, 3),
                     "lot_size": oc.lot_size, "option_root": oc.underlying,
-                    **({"chain": row_features(row)} if row is not None else {})}
+                    **({"chain": row_features(row)} if row is not None else {}),
+                    **({"chain_context": context} if context else {})}
         option_cand = dc_replace(cand, symbol=oc.symbol, exchange=oc.exchange, side="BUY", entry=round(px, 2),
                                  stop=round(premium_stop, 2), target=round(premium_target, 2), features=features)
         option_tradable = Tradable(tradable.underlying, oc.symbol, oc.exchange, "options", oc.lot_size,
@@ -302,7 +309,8 @@ class IntradayEngine:
         return option_cand, option_tradable, round(px, 2)
 
     def _record_option_skip(self, snap: Snapshot, desk_key: str, cand: Candidate, sc, regime: dict, htf: float,
-                            tradable: Tradable, now: datetime, scan_id: str, steps: list[ReviewStep]) -> str | None:
+                            tradable: Tradable, now: datetime, scan_id: str, steps: list[ReviewStep],
+                            context: dict | None = None) -> str | None:
         """No option worth buying: a vetoed decision on the underlying, with the strategist's (or rule's) reasons."""
         desk = snap.desks[desk_key]
         regime = {k: v for k, v in regime.items() if k != "recent_bars"}
@@ -312,7 +320,7 @@ class IntradayEngine:
             "score": sc.total, "score_parts": sc.as_dict(),
             "features": {**cand.features, "regime": regime, "htf_alignment": htf, "index": tradable.underlying,
                          "index_side": cand.side, "index_entry": cand.entry, "index_stop": cand.stop,
-                         "index_target": cand.target},
+                         "index_target": cand.target, **({"chain_context": context} if context else {})},
             "entry": cand.entry, "stop": cand.stop, "target": cand.target, "proposed_qty": 0,
             "status": "reviewing", "config_versions": snap.versions_for(desk_key, [k for k in (desk.analyst_agent,) if k]),
             "instrument": "options", "underlying": tradable.underlying, "multiplier": tradable.multiplier,
@@ -344,9 +352,9 @@ class IntradayEngine:
             pre_steps = sel.steps
             if sel.contract is None:
                 return self._record_option_skip(snap, desk_key, cand, sc, regime, htf, tradable, now, scan_id,
-                                                pre_steps)
+                                                pre_steps, sel.context)
             cand, tradable, fill_override = self._option_trade(snap, desk_key, cand, tradable, now, sel.contract,
-                                                               sel.row)
+                                                               sel.row, sel.context)
         capital = snap.desk_capital(desk_key)
         desk = snap.desks[desk_key]
         if tradable.instrument == "options":

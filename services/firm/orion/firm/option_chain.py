@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
 from orion.config.schema import DeskConfig, RiskConfig
@@ -81,11 +81,27 @@ class ChainSource(Protocol):
 
 
 class LiveChainSource:
-    """OpenAlgo option chains with Greeks. Expiries are cached per day."""
+    """OpenAlgo option chains with Greeks. Expiries are cached per day. With a database engine, `history` reads
+    the recorder's chain snapshots (for PCR/OI change today and IV rank)."""
 
-    def __init__(self, client: OpenAlgoReadClient):
+    def __init__(self, client: OpenAlgoReadClient, engine=None):
         self.client = client
+        self.engine = engine
         self._expiries: dict[tuple[str, date], list[date]] = {}
+
+    def history(self, root: str, now: datetime, days: int = 10) -> list[dict]:
+        if self.engine is None:
+            return []
+        from sqlalchemy import text
+
+        with self.engine.connect() as c:
+            rows = c.execute(text(
+                "select taken_at, atm_strike, chain from chain_snapshots where underlying = :u "
+                "and taken_at >= :since and taken_at <= :now order by taken_at limit 600"),
+                {"u": root.upper(), "since": now - timedelta(days=days), "now": now}).mappings().all()
+        return [{"taken_at": r["taken_at"].astimezone(now.tzinfo) if now.tzinfo else r["taken_at"],
+                 "atm_strike": float(r["atm_strike"]) if r["atm_strike"] is not None else None,
+                 "chain": r["chain"]} for r in rows]
 
     def expiries(self, root, today):
         key = (root, today)
@@ -218,6 +234,24 @@ def gather(source: ChainSource, desk: DeskConfig, underlying: str, today: date,
         for exp in [first, *later]:
             out.append((root, exp, source.chain(root, exp, strikes_each_side)))
     return out
+
+
+def context_for(source: ChainSource, underlying: str, *, side: str, entry: float, stop: float, target: float,
+                now: datetime, strikes_each_side: int = 15) -> dict[str, Any]:
+    """Chain-level context (OI walls, PCR, max pain, IV) from the nearest expiry, where most open interest sits."""
+    from orion.firm.chain_context import chain_context
+
+    root = underlying.upper()
+    try:
+        exp = next((e for e in sorted(source.expiries(root, now.date())) if e >= now.date()), None)
+        if exp is None:
+            return {"available": False, "reason": "no expiry"}
+        payload = source.chain(root, exp, strikes_each_side)
+        hist = source.history(root, now) if hasattr(source, "history") else []
+        return chain_context(payload, side=side, entry=entry, stop=stop, target=target, expiry=exp,
+                             today=now.date(), history=hist)
+    except Exception as e:  # context is advisory: never block a trade on it
+        return {"available": False, "reason": str(e)[:160]}
 
 
 def table_for_agent(rows: list[ChainRow], limit_rejected: int = 8) -> str:

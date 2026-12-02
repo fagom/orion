@@ -61,6 +61,11 @@ How to choose:
 - Prefer liquid contracts with tight spreads. When a mini contract is offered and qualifies, prefer it unless the
   full-size contract is clearly better (the firm trades small).
 - Skip when no row offers a sensible reward for the decay and spread you would pay.
+- When the signal carries chain_context (the whole chain of the nearest expiry): heavy open interest ahead of the
+  entry (wall_ahead, in R) tends to cap moves, so a target beyond it is less likely to be reached; prefer strikes
+  that pay before the wall, or skip when the wall is very close (under ~1R). Support behind the entry, rising PCR on
+  a long (falling on a short), and a low IV rank help an option buyer; a high IV rank makes premium expensive. Treat
+  these as context, not rules: the evidence for them is still being collected.
 Pick only a symbol from the eligible rows. Keep reasons short and cite the numbers."""
 
 _CIO = """You are the CIO of {firm}. You are consulted only for escalations: candidates in the grey zone around

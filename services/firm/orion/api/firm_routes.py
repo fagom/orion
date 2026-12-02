@@ -501,7 +501,7 @@ def router() -> APIRouter:
 
                 engine = IntradayEngine(ledger, OpenAlgoMarket(client), build_reviewer(ledger),
                                         LiveExpiries(client), LiveOptionPicker(client),
-                                        chains=LiveChainSource(client))
+                                        chains=LiveChainSource(client, request.app.state.engine))
                 res = engine.scan(snap, desk_key, datetime.now(IST))
         except OpenAlgoError as e:
             raise HTTPException(502, str(e)) from None

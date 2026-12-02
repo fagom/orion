@@ -404,6 +404,8 @@ class Reviewer:
             }
             if f.get("chain"):  # chosen from the live chain by the Options Strategist (or its rule)
                 facts["option"]["chain_metrics"] = f["chain"]
+            if (f.get("chain_context") or {}).get("available"):  # OI walls, PCR, max pain, IV of the whole chain
+                facts["option"]["chain_context"] = f["chain_context"]
         if ctx.instrument == "futures":
             facts["contract"] = {"multiplier_inr_per_point_per_lot": ctx.multiplier,
                                  "expiry": ctx.contract_expiry.isoformat() if ctx.contract_expiry else None,

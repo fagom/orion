@@ -19,6 +19,8 @@
 
 ## Live
 
+![Live](/screenshots/live.png){.shot}
+
 The **Live** page (and the strip at the top of the dashboard) shows the firm working, from `GET /api/live`:
 
 - **Desks**: a radar sweeps while a desk's scanner runs; otherwise the countdown to its next scan.

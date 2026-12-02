@@ -301,6 +301,8 @@ cd services/firm && uv run python -c "import json; from orion.config.schema impo
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
+![Live view](docs/screenshots/live.png)
+
 <details><summary>More screenshots</summary>
 
 ![Positions](docs/screenshots/positions.png)

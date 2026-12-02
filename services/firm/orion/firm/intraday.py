@@ -25,7 +25,9 @@ from orion.firm.ledger import PositionRow
 from orion.firm.market import MarketData
 from orion.firm.review import ReviewContext, Reviewer
 from orion.paper.charges import round_trip
-from orion.quant.regime import htf_alignment, read_regime, regime_fit
+from orion.config.schema import REVERSION_SETUPS
+from orion.quant.context import day_change_pct, index_state, rs_allowed, trend_allowed
+from orion.quant.regime import htf_alignment, read_regime, regime_fit, reversion_fit
 from orion.quant.scoring import score, size
 from orion.quant.setups import Candidate, detect
 from dataclasses import replace as dc_replace
@@ -105,9 +107,15 @@ class IntradayEngine:
         if self.on_activity:
             self.on_activity(f"desk:{desk_key}", f"scanning {len(desk.watchlist)} instruments")
         if desk.enabled and desk.book == "intraday" and snap.routines.scanner_enabled:
+            ctx = None
+            if desk.market_index and (desk.index_filter or desk.relative_strength or desk.reversion_range_only):
+                try:
+                    ctx = self.index_context(snap, desk_key, now)
+                except Exception as e:
+                    errors.append(f"{desk.market_index} (market context): {e}")
             for name in desk.watchlist:
                 try:
-                    found.extend(self._candidates_for(snap, desk_key, name, now))
+                    found.extend(self._candidates_for(snap, desk_key, name, now, ctx))
                 except Exception as e:  # one bad symbol must not stop the scan
                     errors.append(f"{name}: {e}")
 
@@ -128,7 +136,15 @@ class IntradayEngine:
             self.on_activity(f"desk:{desk_key}", None)
         return ScanResult(scan_id, len(desk.watchlist), len(found), decisions, errors)
 
-    def _candidates_for(self, snap: Snapshot, desk_key: str, name: str, now: datetime):
+    def index_context(self, snap: Snapshot, desk_key: str, now: datetime):
+        desk = snap.desks[desk_key]
+        bars = self.market.bars(desk.market_index, "NSE_INDEX" if desk.exchange != "BSE" else "BSE_INDEX",
+                                desk.timeframe, now, 2)
+        if bars.empty or bars.index[-1].date() != now.date():
+            raise ValueError("no index bars for today")
+        return index_state(bars, snap.session(desk_key).open, desk.index_or_minutes)
+
+    def _candidates_for(self, snap: Snapshot, desk_key: str, name: str, now: datetime, ctx=None):
         desk = snap.desks[desk_key]
         tradable = resolve(snap, desk, name, now, self.expiries)
         if tradable is None:
@@ -149,9 +165,25 @@ class IntradayEngine:
             cand = detect(setup_key, bars, tradable.symbol, tradable.exchange, cfg, session.open)
             if cand is None:
                 continue
-            align = htf_alignment(htf_bars, cand.side)
-            sc = score(snap.scoring, setup_quality=cand.quality, regime_fit=regime_fit(reg.regime, cand.side),
-                       htf_alignment=align)
+            reverting = setup_key in REVERSION_SETUPS
+            if desk.market_index and (desk.index_filter or desk.relative_strength or desk.reversion_range_only):
+                if ctx is None:  # context required but unavailable: stand aside rather than trade blind
+                    continue
+                stock_chg = day_change_pct(bars)
+                if reverting:
+                    if desk.reversion_range_only and ctx.state != "range":
+                        continue
+                else:
+                    if desk.index_filter and not trend_allowed(ctx, cand.side):
+                        continue
+                    if desk.relative_strength and not rs_allowed(stock_chg, ctx.day_change_pct, cand.side):
+                        continue
+                cand = dc_replace(cand, features={**cand.features, "index_state": ctx.state,
+                                               "index_change_pct": round(ctx.day_change_pct, 2),
+                                               "stock_change_pct": round(stock_chg, 2)})
+            align = 50.0 if reverting else htf_alignment(htf_bars, cand.side)
+            fit = reversion_fit(reg.regime, cand.side) if reverting else regime_fit(reg.regime, cand.side)
+            sc = score(snap.scoring, setup_quality=cand.quality, regime_fit=fit, htf_alignment=align)
             if sc.total < snap.scoring.score_threshold:
                 continue
             regime = {"regime": reg.regime, "adx": _r(reg.adx), "ema20": _r(reg.ema_fast), "ema50": _r(reg.ema_slow)}

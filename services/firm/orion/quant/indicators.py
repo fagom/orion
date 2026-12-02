@@ -34,6 +34,10 @@ def adx(bars: pd.DataFrame, period: int = 14) -> pd.DataFrame:
     )
 
 
+def rsi(bars: pd.DataFrame, period: int = 14) -> pd.Series:
+    return _series(ta.rsi(bars["close"], period), bars.index)
+
+
 def last(series: pd.Series) -> float:
     """Last finite value, NaN if none."""
     clean = series.dropna()

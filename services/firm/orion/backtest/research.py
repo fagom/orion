@@ -18,6 +18,7 @@ from datetime import date, datetime, time, timedelta
 
 from orion.backtest.replay import load_recorded_futures, recorded_options_market, run_session
 from orion.data.candles import IST, CandleStore, parse_history
+from orion.config.schema import REVERSION_SETUPS
 from orion.config.snapshot import Snapshot
 from orion.firm.market import ReplayMarket
 
@@ -31,6 +32,18 @@ class Variant:
     stop_atr: float | None  # None: the setup's own (structure setups place the stop beyond the structure)
     target_r: float | None
     exit: str = "fixed"
+    context: str = "none"  # none | index | rs | range (see CONTEXTS)
+    setup_params: tuple = ()  # ((field, value), ...) applied to the setup's config
+
+
+#: Market-context filters (desk settings) a variant can switch on.
+CONTEXTS: dict[str, dict] = {
+    "none": {},
+    "index": {"index_filter": True},
+    "rs": {"index_filter": True, "relative_strength": True},
+    "range": {"reversion_range_only": True},
+}
+REVERSION_STRETCH = (1.5, 2.0, 2.5)
 
 
 #: Exit styles (desk exit settings). "far" removes the fixed target so the trail decides the exit.
@@ -107,16 +120,28 @@ def _t(xs: list[float]) -> float:
 
 
 def default_grid(timeframes: list[str] | None = None, setups: list[str] | None = None,
-                 windows: list[str] | None = None, exits: list[str] | None = None) -> list[Variant]:
+                 windows: list[str] | None = None, exits: list[str] | None = None,
+                 contexts: list[str] | None = None) -> list[Variant]:
     out = []
     risk = [(1.5, 2.0), (2.0, 1.5), (1.0, 3.0)]
-    for setup, tf, window, ex in itertools.product(setups or ["ema_pullback", "orb"], timeframes or ["5m", "15m"],
-                                                   windows or ["day", "evening"], exits or ["fixed"]):
+    for setup, tf, window, ex, ctx in itertools.product(setups or ["ema_pullback", "orb"], timeframes or ["5m", "15m"],
+                                                        windows or ["day", "evening"], exits or ["fixed"],
+                                                        contexts or ["none"]):
+        reverting = setup in REVERSION_SETUPS
+        if (ctx == "range") != reverting and ctx != "none":
+            continue  # "range" filters fades; "index"/"rs" filter trend setups
+        tag = "" if ctx == "none" else f"/{ctx}"
+        if reverting:
+            for k in REVERSION_STRETCH:
+                out.append(Variant(f"{setup}/{tf}/{window}/stretch{k}/{ex}{tag}", setup, tf, window, None, None, ex,
+                                   ctx, (("stretch_atr", k),)))
+            continue
         if setup in STRUCTURE_SETUPS:
-            out.append(Variant(f"{setup}/{tf}/{window}/{ex}", setup, tf, window, None, None, ex))
+            out.append(Variant(f"{setup}/{tf}/{window}/{ex}{tag}", setup, tf, window, None, None, ex, ctx))
             continue
         for stop, tgt in risk:
-            out.append(Variant(f"{setup}/{tf}/{window}/stop{stop}/R{tgt}/{ex}", setup, tf, window, stop, tgt, ex))
+            out.append(Variant(f"{setup}/{tf}/{window}/stop{stop}/R{tgt}/{ex}{tag}", setup, tf, window, stop, tgt,
+                               ex, ctx))
     if timeframes is None and setups is None:  # slower trend-following (held up in earlier crypto research)
         for stop, tgt in risk:
             out.append(Variant(f"ema_pullback/1h/day/stop{stop}/R{tgt}", "ema_pullback", "1h", "day", stop, tgt))
@@ -135,7 +160,11 @@ def apply(snap: Snapshot, desk_key: str, v: Variant) -> Snapshot:
         "session_open": "17:00" if v.window == "evening" else desk.session_open,
         **{f: None for f in _EXIT_FIELDS}, **exit_cfg,
     })
+    desk = desk.model_copy(update={**CONTEXTS[v.context], "market_index": desk.market_index or
+                                   ("NIFTY" if v.context != "none" else None)})
     setups = dict(snap.setups)
+    if v.setup_params:
+        setups[v.setup] = setups[v.setup].model_copy(update=dict(v.setup_params))
     if far and v.setup in STRUCTURE_SETUPS:  # let the trail run instead of stopping at the next level
         setups[v.setup] = setups[v.setup].model_copy(update={"structure_target": False})
     if v.setup == "orb":
@@ -145,6 +174,7 @@ def apply(snap: Snapshot, desk_key: str, v: Variant) -> Snapshot:
 
 
 EQUITY_INTERVALS = ("1m", "5m", "1h")
+MARKET_INDEX = "NIFTY"
 
 
 def prefetch_equity(engine, snap: Snapshot, desk_key: str, first: date, last: date, warmup: int, client=None,
@@ -155,14 +185,14 @@ def prefetch_equity(engine, snap: Snapshot, desk_key: str, first: date, last: da
     client = client or OpenAlgoReadClient()
     desk = snap.desks[desk_key]
     store = CandleStore(engine)
-    for sym in desk.watchlist:
+    for sym, exch in [*((w, desk.exchange) for w in desk.watchlist), (MARKET_INDEX, "NSE_INDEX")]:
         for iv in EQUITY_INTERVALS:
             d = first - timedelta(days=warmup)
             while d <= last:
                 e = min(d + timedelta(days=chunk_days), last + timedelta(days=1))
                 try:
-                    store.upsert(sym, desk.exchange, iv, parse_history(client.history(sym, desk.exchange, iv,
-                                                                                      d.isoformat(), e.isoformat())))
+                    store.upsert(sym, exch, iv, parse_history(client.history(sym, exch, iv, d.isoformat(),
+                                                                             e.isoformat())))
                 except Exception as exc:  # noqa: BLE001 - a gap in one symbol should not stop the run
                     progress(f"  ! {sym} {iv} {d}: {exc}")
                 d = e
@@ -179,6 +209,9 @@ def load_equity_bars(engine, snap: Snapshot, desk_key: str, day: date, warmup: i
     for sym in desk.watchlist:
         for iv in {desk.timeframe, desk.htf_timeframe, "1m"}:
             bars[(sym, iv)] = store.load_or_resample(sym, desk.exchange, iv, start, end, session_open=anchor)
+    for iv in {desk.timeframe, "1m"}:  # market context
+        bars[(MARKET_INDEX, iv)] = store.load_or_resample(MARKET_INDEX, "NSE_INDEX", iv, start, end,
+                                                          session_open=anchor)
     return bars, None
 
 
@@ -248,6 +281,8 @@ def main() -> None:
     ap.add_argument("--setups", help="Comma-separated setup keys (default: ema_pullback,orb).")
     ap.add_argument("--windows", help="Comma-separated: day,evening (default: both).")
     ap.add_argument("--exits", help=f"Comma-separated exit styles: {','.join(EXITS)} (default: fixed).")
+    ap.add_argument("--contexts", help=f"Comma-separated market-context filters: {','.join(CONTEXTS)} (default: none).")
+    ap.add_argument("--no-fetch", action="store_true", help="Stock desk: use the candles already stored.")
     args = ap.parse_args()
 
     engine = get_engine()
@@ -257,10 +292,10 @@ def main() -> None:
     split = days[int(len(days) * args.train)]
     split_arg = lambda v: v.split(",") if v else None  # noqa: E731
     variants = default_grid(split_arg(args.timeframes), split_arg(args.setups), split_arg(args.windows),
-                            split_arg(args.exits))
+                            split_arg(args.exits), split_arg(args.contexts))
     print(f"{len(variants)} variants × {len(days)} weekdays; train < {split} ≤ test")
     warmup = max(10, snap.routines.history_days * 4)
-    if snap.desks[args.desk].instrument == "equity":
+    if snap.desks[args.desk].instrument == "equity" and not args.no_fetch:
         prefetch_equity(engine, snap, args.desk, days[0], days[-1], warmup)
     results = evaluate(engine, snap, args.desk, variants, days, warmup=warmup)
     print(table(variants, results, split))

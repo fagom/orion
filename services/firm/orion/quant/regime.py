@@ -72,3 +72,14 @@ def htf_alignment(htf_bars: pd.DataFrame, side: str, fast: int = 20, slow: int =
     if (up and side == "SELL") or (down and side == "BUY"):
         return 0.0
     return 50.0
+
+
+def reversion_fit(regime: Regime, side: str) -> float:
+    """0-100: how well a fade (mean-reversion entry) on `side` fits the regime. Best in ranges; worst
+    when fading a strong trend."""
+    if regime == "ranging":
+        return 100.0
+    if regime in ("unknown", "transitional"):
+        return 70.0
+    against = (regime == "trending_up") == (side == "SELL")
+    return 20.0 if against else 60.0

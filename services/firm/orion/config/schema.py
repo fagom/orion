@@ -362,6 +362,24 @@ class DeskConfig(ConfigModel):
         unit="bars", ge=1, le=100, tunable=True,
     )
     time_stop_min_r: float = param(0.5, label="Time-stop profit", section="Exits", unit="R", ge=0, le=3, step=0.1)
+    market_index: str | None = param(
+        None, label="Market index", help="Index used for market context (e.g. NIFTY). Empty: no context filters.",
+        section="Market context",
+    )
+    index_filter: bool = param(
+        False, label="Trade with the index", help="Trend setups only in the index's direction for the day (beyond "
+        "its opening range); none while the index is still inside it.", section="Market context", widget="toggle",
+    )
+    relative_strength: bool = param(
+        False, label="Relative strength", help="Trend setups buy only stocks beating the index today and short only "
+        "those lagging it.", section="Market context", widget="toggle",
+    )
+    reversion_range_only: bool = param(
+        False, label="Reversion on range days only", help="Mean-reversion setups only while the index is inside its "
+        "opening range.", section="Market context", widget="toggle",
+    )
+    index_or_minutes: int = param(30, label="Index opening range", section="Market context", unit="min", ge=5,
+                                  le=120)
     option_offset: Literal["ITM2", "ITM1", "ATM", "OTM1", "OTM2"] = param(
         "ATM", label="Strike", help="Which strike to buy relative to the index at signal time.", section="Options",
         widget="select",
@@ -721,6 +739,33 @@ class FvgConfig(_StructureRisk):
     require_rejection: bool = param(True, label="Require a rejection close", section="Entry", widget="toggle")
 
 
+class VwapReversionConfig(_StructureRisk):
+    """VWAP reversion: fade a stretched move away from the session VWAP once it starts to turn, and
+    target the VWAP itself. Suited to range days in liquid large caps."""
+
+    enabled: bool = param(True, label="Enabled", section="Setup", widget="toggle", risk="enable")
+    allow_shorts: bool = param(True, label="Allow shorts", section="Setup", widget="toggle", risk="enable")
+    stretch_atr: float = param(
+        2.0, label="Stretch from VWAP", help="How far price must be from the session VWAP.", section="Entry",
+        unit="ATR", ge=0.5, le=6, step=0.1, tunable=True,
+    )
+    rsi_period: int = param(3, label="RSI period", section="Entry", ge=2, le=14)
+    rsi_extreme: float = param(
+        15, label="RSI extreme", help="Long below this, short above 100 minus this.", section="Entry", ge=1, le=40,
+        tunable=True,
+    )
+    start_after_min: int = param(
+        30, label="Start after", help="Minutes after the open before VWAP is trusted.", section="Entry",
+        unit="min", ge=0, le=180,
+    )
+    require_reversal: bool = param(True, label="Require a turning bar", help="The signal bar closes back toward "
+                                   "VWAP (green for longs, red for shorts).", section="Entry", widget="toggle")
+    max_stop_atr: float = param(2.0, label="Skip if stop wider than", section="Risk", unit="ATR", ge=0.5, le=6,
+                                step=0.1, tunable=True)
+    min_target_r: float = param(1.0, label="Minimum reward to VWAP", help="Skip when VWAP is closer than this.",
+                                section="Risk", unit="R", ge=0.3, le=5, step=0.1, tunable=True)
+
+
 # ---------------------------------------------------------------- registry --
 
 
@@ -768,13 +813,18 @@ KINDS: dict[str, Kind] = {
              "First return to a fresh base that price left violently.", True, "setups"),
         Kind("setup_fvg", FvgConfig, "Fair value gap",
              "First retrace into a three-candle imbalance left by displacement.", True, "setups"),
+        Kind("setup_vwap_reversion", VwapReversionConfig, "VWAP reversion",
+             "Fade a stretched move back to the session VWAP.", True, "setups"),
     ]
 }
 
 #: Desk `setups` entries name these keys; each maps to its config kind.
 SETUP_KINDS: dict[str, str] = {"ema_pullback": "setup_ema_pullback", "orb": "setup_orb",
                                "liquidity_sweep": "setup_liquidity_sweep", "sd_zone": "setup_sd_zone",
-                               "fvg": "setup_fvg"}
+                               "fvg": "setup_fvg", "vwap_reversion": "setup_vwap_reversion"}
+
+#: Setups that bet against the move (the rest follow it). Market-context filters treat them differently.
+REVERSION_SETUPS: frozenset[str] = frozenset({"vwap_reversion"})
 
 
 def get_kind(kind: str) -> Kind:

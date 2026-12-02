@@ -14,8 +14,10 @@ from typing import Any, Literal
 
 import pandas as pd
 
-from orion.config.schema import EmaPullbackConfig, FvgConfig, LiquiditySweepConfig, OrbConfig, SupplyDemandConfig
-from orion.quant.indicators import adx, atr, ema, last
+from orion.config.schema import (EmaPullbackConfig, FvgConfig, LiquiditySweepConfig, OrbConfig, SupplyDemandConfig,
+                                 VwapReversionConfig)
+from orion.quant.context import session_vwap, today
+from orion.quant.indicators import adx, atr, ema, last, rsi
 from orion.quant.zones import (Level, fair_value_gaps, liquidity_levels, nearest_target, previous_day,
                                supply_demand_zones, swings, touched_since, untaken)
 
@@ -320,6 +322,41 @@ DESCRIPTIONS: dict[str, str] = {
 }
 
 
+def vwap_reversion(bars: pd.DataFrame, symbol: str, exchange: str, cfg: VwapReversionConfig, *,
+                   market_open: str = "09:15") -> Candidate | None:
+    if not cfg.enabled or len(bars) < cfg.atr_period + 5:
+        return None
+    t = today(bars)
+    first = t.index[0]
+    h, m = _hhmm(market_open).hour, _hhmm(market_open).minute
+    if bars.index[-1] < first.replace(hour=h, minute=m) + pd.Timedelta(minutes=cfg.start_after_min):
+        return None
+    vw = session_vwap(bars)
+    atr_v = last(atr(bars, cfg.atr_period))
+    r = last(rsi(bars, cfg.rsi_period))
+    if vw.empty or math.isnan(atr_v) or atr_v <= 0 or math.isnan(r):
+        return None
+    bar = bars.iloc[-1]
+    v = float(vw.iloc[-1])
+    stretch = (float(bar.close) - v) / atr_v
+    if stretch <= -cfg.stretch_atr and r <= cfg.rsi_extreme and (not cfg.require_reversal or bar.close > bar.open):
+        side: Side = "BUY"
+        stop = float(bar.low) - cfg.stop_buffer_atr * atr_v
+    elif cfg.allow_shorts and stretch >= cfg.stretch_atr and r >= 100 - cfg.rsi_extreme \
+            and (not cfg.require_reversal or bar.close < bar.open):
+        side = "SELL"
+        stop = float(bar.high) + cfg.stop_buffer_atr * atr_v
+    else:
+        return None
+    quality = 45 + (abs(stretch) - cfg.stretch_atr) * 20 + (cfg.rsi_extreme - min(r, 100 - r)) * 1.5
+    cand = _finish("vwap_reversion", bars, symbol, exchange, side, stop, atr_v,
+                   cfg.model_copy(update={"structure_target": True}), [v], quality,
+                   {"vwap": round(v, 2), "stretch_atr": round(stretch, 2), "rsi": round(r, 1)})
+    if cand is None or cand.features["target_source"] != "structure":  # VWAP too close for the minimum reward
+        return None
+    return cand
+
+
 def detect(setup_key: str, bars: pd.DataFrame, symbol: str, exchange: str, cfg: Any, market_open: str) -> Candidate | None:
     if setup_key == "ema_pullback":
         return ema_pullback(bars, symbol, exchange, cfg)
@@ -331,4 +368,6 @@ def detect(setup_key: str, bars: pd.DataFrame, symbol: str, exchange: str, cfg: 
         return sd_zone(bars, symbol, exchange, cfg)
     if setup_key == "fvg":
         return fvg(bars, symbol, exchange, cfg)
+    if setup_key == "vwap_reversion":
+        return vwap_reversion(bars, symbol, exchange, cfg, market_open=market_open)
     raise KeyError(f"Unknown setup '{setup_key}'")

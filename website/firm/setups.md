@@ -33,6 +33,6 @@ R is always measured from the initial stop.
 
 ::: tip What has held up so far
 Only **EMA pullback** has held up out of sample: on 5m index options with the trailing exit, and on 15m MCX
-with a breakeven at 1R. The other setups lost in research and stay disabled. Samples are small; re-run the
+with a breakeven at 1R, then a trailing stop (both halves positive). The other setups lost in research and stay disabled. Samples are small; re-run the
 [research](/firm/research) as more sessions are recorded.
 :::

@@ -153,6 +153,11 @@ def default_agents(firm: str = "Orion Capital") -> dict[str, AgentConfig]:
     }
 
 
+#: MCX 15m EMA pullback exits: 2 ATR stop, breakeven at 1R, then a trailing stop 0.75R behind the best price
+#: (5R target as a ceiling). Research 2026-12-02: positive in both halves of Oct 19 - Dec 1.
+_MCX_EXITS = {"stop_atr": 2.0, "target_r": 5.0, "breakeven_at_r": 1.0, "trail_start_r": 1.0, "trail_r": 0.75}
+
+
 def default_desks() -> dict[str, DeskConfig]:
     return {
         "largecap-intraday": DeskConfig(
@@ -175,8 +180,8 @@ def default_desks() -> dict[str, DeskConfig]:
         "mcx-options": DeskConfig(
             name="MCX Options", book="intraday", instrument="options", analyst_agent="commodities-analyst",
             exchange="MCX", watchlist=["CRUDEOIL", "NATURALGAS", "GOLDM", "SILVERM"], timeframe="15m",
-            htf_timeframe="1h", setups=["ema_pullback"], capital_inr=300_000, stop_atr=2.0, target_r=1.5,
-            breakeven_at_r=1.0, session_open="17:00", session_close="23:30", last_entry_time="22:45",
+            htf_timeframe="1h", setups=["ema_pullback"], capital_inr=300_000, **_MCX_EXITS,
+            session_open="17:00", session_close="23:30", last_entry_time="22:45",
             square_off_time="23:15", option_offset="ATM", option_min_days_to_expiry=2,
             option_max_premium_loss_pct=40, option_lots=1,
         ),

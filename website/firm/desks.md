@@ -6,8 +6,8 @@ capital and its analyst agent. Desks are edited on the dashboard and can be swit
 | Desk | Instrument | Universe | Session | Bars | Setup and exit |
 |---|---|---|---|---|---|
 | **Index Options** | Buys 1 lot of a call/put on the index signal | NIFTY, BANKNIFTY, FINNIFTY, SENSEX | 09:15–15:30 | 5m | EMA pullback, 2 ATR stop, partial at 1R, trailing exit |
-| **MCX Options** | Buys 1 lot of a call/put on the commodity future's signal; minis offered too | CRUDEOIL (+CRUDEOILM), NATURALGAS (+NATURALGASM), GOLDM, SILVERM | 17:00–23:30 | 15m | EMA pullback, 2 ATR stop, 1.5R target, breakeven at 1R |
-| **MCX Futures** | Commodity futures | CRUDEOIL, NATURALGAS, GOLDM, SILVERM | 17:00–23:30 | 15m | EMA pullback, 2 ATR stop, 1.5R target, breakeven at 1R |
+| **MCX Options** | Buys 1 lot of a call/put on the commodity future's signal; minis offered too | CRUDEOIL (+CRUDEOILM), NATURALGAS (+NATURALGASM), GOLDM, SILVERM | 17:00–23:30 | 15m | EMA pullback, 2 ATR stop, breakeven at 1R, then a trailing stop 0.75R behind the best price |
+| **MCX Futures** | Commodity futures | CRUDEOIL, NATURALGAS, GOLDM, SILVERM | 17:00–23:30 | 15m | EMA pullback, 2 ATR stop, breakeven at 1R, then a trailing stop 0.75R behind the best price |
 | **Large-cap Intraday** | Cash equities (MIS) | 20 liquid NSE large caps | 09:15–15:30, last entry 15:00 | 5m | EMA pullback |
 | **Long-term** | Delivery equities | 50 large caps | Weekly rebalance | Daily | Screen → research → PM, see [Long-term desk](/firm/longterm) |
 

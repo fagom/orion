@@ -52,6 +52,9 @@ EXITS: dict[str, dict] = {
     "be1": {"breakeven_at_r": 1.0},
     "trail": {"partial_at_r": 1.0, "partial_pct": 50, "breakeven_at_r": 1.0, "trail_start_r": 1.5, "trail_r": 1.0,
               "far": True},
+    # Pure trailing stops (no partial): breakeven at 1R, then the stop follows the best price; far target.
+    "trailsl": {"breakeven_at_r": 1.0, "trail_start_r": 1.5, "trail_r": 1.0, "far": True},
+    "trailsl_tight": {"breakeven_at_r": 1.0, "trail_start_r": 1.0, "trail_r": 0.75, "far": True},
     "time": {"breakeven_at_r": 1.0, "time_stop_bars": 6, "time_stop_min_r": 0.5},
 }
 _EXIT_FIELDS = ("breakeven_at_r", "partial_at_r", "trail_start_r", "time_stop_bars")

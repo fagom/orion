@@ -116,8 +116,8 @@ capital and its analyst agent.
 |---|---|---|---|---|---|
 | **Large-cap Intraday** (off by default in the reference deployment) | Cash equities (MIS) | 20 liquid NSE large caps | 09:15–15:30, last entry 15:00 | 5m | EMA pullback |
 | **Index Options** | Buys 1 lot of a call/put on the index signal | NIFTY, BANKNIFTY, FINNIFTY, SENSEX | 09:15–15:30 | 5m | EMA pullback, 2 ATR stop, partial at 1R, trailing exit |
-| **MCX Options** | Buys 1 lot of a call/put on the commodity future's signal (minis offered too) | CRUDEOIL (+CRUDEOILM), NATURALGAS (+NATURALGASM), GOLDM, SILVERM | 17:00–23:30 | 15m | EMA pullback, 2 ATR stop, 1.5R target, breakeven at 1R |
-| **MCX Futures** | Commodity futures | CRUDEOIL, NATURALGAS, GOLDM, SILVERM | 17:00–23:30 | 15m | EMA pullback, 2 ATR stop, 1.5R target, breakeven at 1R |
+| **MCX Options** | Buys 1 lot of a call/put on the commodity future's signal (minis offered too) | CRUDEOIL (+CRUDEOILM), NATURALGAS (+NATURALGASM), GOLDM, SILVERM | 17:00–23:30 | 15m | EMA pullback, 2 ATR stop, breakeven at 1R, then a trailing stop 0.75R behind the best price |
+| **MCX Futures** | Commodity futures | CRUDEOIL, NATURALGAS, GOLDM, SILVERM | 17:00–23:30 | 15m | EMA pullback, 2 ATR stop, breakeven at 1R, then a trailing stop 0.75R behind the best price |
 | **Long-term** | Delivery equities | 50 large caps | Weekly rebalance | Daily | Screen → research → PM (see below) |
 
 The options desks trade the **underlying's** signal (the index, or on MCX the front-month future that the
@@ -197,7 +197,7 @@ an ATR trailing stop from *x*R, a time stop (close if not at *y*R after *n* bars
 R is always measured from the initial stop.
 
 Only EMA pullback has held up out of sample so far: on 5m index options with the trailing exit, and on 15m MCX
-with a breakeven at 1R. The other setups lost in research and stay disabled. Samples are small; re-run the
+with a breakeven at 1R, then a trailing stop (both halves positive). The other setups lost in research and stay disabled. Samples are small; re-run the
 research as more sessions are recorded.
 
 ## Risk controls

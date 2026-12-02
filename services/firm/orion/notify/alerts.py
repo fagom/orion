@@ -1,0 +1,78 @@
+"""Trade alerts: turn engine events into push notifications, filtered by the `alerts` config."""
+
+from __future__ import annotations
+
+import logging
+
+from orion.config.schema import AlertsConfig
+
+log = logging.getLogger(__name__)
+
+REASONS = {"stop": "Stopped out", "target": "Target hit", "trail": "Trailed out", "square_off": "Squared off",
+           "kill_switch": "Closed by halt", "time": "Time stop", "manual": "Closed manually", "breakeven": "Breakeven"}
+
+
+def _inr(v: float, signed: bool = False) -> str:
+    s = f"₹{abs(v):,.2f}"
+    return (("+" if v > 0 else "-" if v < 0 else "") if signed else ("-" if v < 0 else "")) + s
+
+
+def _qty(e: dict) -> str:
+    q = e.get("qty") or 0
+    if e.get("instrument") in ("options", "futures"):
+        return f"{q} lot" + ("" if q == 1 else "s")
+    return f"{q} sh"
+
+
+def trade_alert(cfg: AlertsConfig, e: dict) -> dict | None:
+    """The notification for an engine trade event, or None when alerts for it are off."""
+    if not cfg.enabled or e.get("desk_key") not in cfg.desks:
+        return None
+    url = f"/decisions/{e['decision_id']}" if e.get("decision_id") else "/positions"
+    if e["event"] == "entry" and cfg.on_entry:
+        setup = (e.get("setup") or "").replace("_", " ")
+        return {"title": f"{e['desk']} · {e['side']} {e['symbol']}",
+                "body": f"{_qty(e)} @ {_inr(e['price'])} · SL {_inr(e['stop'])} · T {_inr(e['target'])}"
+                        + (f" · {setup}" if setup else ""),
+                "url": url, "tag": f"trade-{e.get('decision_id')}"}
+    if e["event"] == "exit" and cfg.on_exit:
+        reason = REASONS.get(e.get("reason") or "", (e.get("reason") or "Closed").replace("_", " ").capitalize())
+        return {"title": f"{e['desk']} · {e['symbol']} {_inr(e['net_pnl'], signed=True)}",
+                "body": f"{reason} · {e['side']} {_qty(e)} · {_inr(e['entry'])} → {_inr(e['price'])}",
+                "url": url, "tag": f"trade-{e.get('decision_id')}"}
+    return None
+
+
+def halt_alert(cfg: AlertsConfig, reason: str, flattened: int) -> dict | None:
+    if not cfg.enabled or not cfg.on_halt:
+        return None
+    return {"title": "Orion halted trading for today",
+            "body": reason + (f" · closed {flattened} paper position" + ("" if flattened == 1 else "s") if flattened else ""),
+            "url": "/floor", "tag": "halt"}
+
+
+class TradeAlerts:
+    """Wire between the engine/guard and the pusher; reads the alerts config on every event."""
+
+    def __init__(self, store, pusher):
+        self.store = store
+        self.pusher = pusher
+
+    def _cfg(self) -> AlertsConfig:
+        return AlertsConfig.model_validate(self.store.get("alerts").data)
+
+    def _send(self, n: dict | None) -> None:
+        if n is not None:
+            self.pusher.send(n["title"], n["body"], n["url"], n["tag"])
+
+    def on_trade(self, event: dict) -> None:
+        try:
+            self._send(trade_alert(self._cfg(), event))
+        except Exception:
+            log.exception("trade alert failed")
+
+    def on_halt(self, reason: str, flattened: int) -> None:
+        try:
+            self._send(halt_alert(self._cfg(), reason, flattened))
+        except Exception:
+            log.exception("halt alert failed")

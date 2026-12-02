@@ -50,7 +50,7 @@ def clean_engine(engine):
     with engine.begin() as conn:
         conn.execute(text(
             "truncate config_versions, config_entities, activity_log, candles, agent_runs, positions, decisions, "
-            "account_snapshots, day_halts, journal_entries, app_users, widget_keys, lt_orders, lt_theses, lt_screens, lt_holdings, lt_runs, "
+            "account_snapshots, day_halts, journal_entries, app_users, widget_keys, push_subscriptions, lt_orders, lt_theses, lt_screens, lt_holdings, lt_runs, "
             "chain_snapshots, recorder_runs, "
             "scan_runs cascade"
         ))

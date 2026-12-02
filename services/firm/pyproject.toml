@@ -16,6 +16,7 @@ dependencies = [
   "anthropic>=0.75",
   "pyarrow>=19",
   "pyjwt[crypto]>=2.9",
+  "pywebpush>=2.5.0",
 ]
 
 [dependency-groups]

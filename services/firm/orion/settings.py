@@ -12,6 +12,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ORION_", env_file=".env", extra="ignore")
 
+    push_subject: str = "https://github.com/fagom/orion"  # VAPID contact (mailto: or https URL)
     database_url: str = "postgresql+psycopg://postgres:postgres@127.0.0.1:56322/postgres"
 
     openalgo_host: str = "https://options.pocketscalper.com"

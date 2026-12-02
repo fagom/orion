@@ -34,6 +34,8 @@ from orion.firm.journal import write_journal
 from orion.firm.ledger import DbLedger
 from orion.firm.market import OpenAlgoMarket
 from orion.firm.review import Reviewer
+from orion.notify.alerts import TradeAlerts
+from orion.notify.push import Pusher
 from orion.llm.gateway import AnthropicAdapter, Gateway
 from orion.longterm.desk import LongTermDesk, rebalance_due
 from orion.risk.guard import AccountGuard, account_watch_due
@@ -138,9 +140,10 @@ class FirmRunner:
         self.ledger = DbLedger(self.engine, mode="live")
         self.status = RunnerStatus()
         self.reviewer = build_reviewer(self.ledger, self.status.set_activity)
+        self.alerts = TradeAlerts(self.store, Pusher(self.engine, get_settings().push_subject))
         self.firm = IntradayEngine(self.ledger, OpenAlgoMarket(self.client, CandleStore(self.engine)),
                                    self.reviewer, LiveExpiries(self.client), LiveOptionPicker(self.client),
-                                   on_activity=self.status.set_activity)
+                                   on_activity=self.status.set_activity, on_trade=self.alerts.on_trade)
         self.guard = AccountGuard(self.client, self.ledger, self.engine)
         self.holidays = Holidays(self.client)
         self._journaled: set[tuple[date, str]] = set()
@@ -240,6 +243,7 @@ class FirmRunner:
             if res.halted:
                 log.warning("TRADING HALTED for %s: %s (closed %d paper positions)", now.date(), res.reason,
                             res.flattened)
+                self.alerts.on_halt(res.reason or "Loss limit reached", res.flattened)
 
         if not live and not has_open:
             return min(30.0, guard_cfg.check_every_s) if watching else 30.0

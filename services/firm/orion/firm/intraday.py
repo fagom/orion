@@ -89,8 +89,10 @@ def group_of(snap: Snapshot):
 class IntradayEngine:
     def __init__(self, ledger, market: MarketData, reviewer: Reviewer | None = None,
                  expiries: ExpirySource | None = None, option_picker: OptionPicker | None = None,
-                 on_activity=None):
+                 on_activity=None, on_trade=None):
         self.on_activity = on_activity  # on_activity(f"desk:{key}", text | None)
+        self.on_trade = on_trade  # on_trade(event dict) after a paper entry or a full exit
+
         self.ledger = ledger
         self.market = market
         self.reviewer = reviewer
@@ -319,7 +321,19 @@ class IntradayEngine:
         ))
         self.ledger.update_decision(decision_id, status="filled", review=review, gate=gate_d, final_qty=gate.qty,
                                     position_id=position_id)
+        self._emit({"event": "entry", "desk_key": desk_key, "desk": snap.desks[desk_key].name,
+                    "symbol": cand.symbol, "side": cand.side, "qty": gate.qty, "instrument": tradable.instrument,
+                    "price": fill, "stop": cand.stop, "target": cand.target, "setup": cand.setup,
+                    "decision_id": decision_id})
         return decision_id
+
+    def _emit(self, event: dict) -> None:
+        if self.on_trade is None:
+            return
+        try:
+            self.on_trade(event)
+        except Exception:  # alerts must never break trading
+            pass
 
     # ------------------------------------------------------------- monitor
     def monitor(self, snap: Snapshot, now: datetime) -> list[str]:
@@ -397,6 +411,11 @@ class IntradayEngine:
                              multiplier=p.multiplier, instrument=p.instrument).total
         self.ledger.close_position(p.id, closed_at=now, exit_price=exit_px, exit_reason=reason, gross_pnl=gross,
                                    charges=charges, net_pnl=round(gross - charges, 2), last_price=exit_px)
+        desk = snap.desks.get(p.desk_key)
+        self._emit({"event": "exit", "desk_key": p.desk_key, "desk": desk.name if desk else p.desk_key,
+                    "symbol": p.symbol, "side": p.side, "qty": p.qty, "instrument": p.instrument,
+                    "price": exit_px, "entry": p.entry_price, "reason": reason,
+                    "net_pnl": round(gross - charges, 2), "decision_id": p.decision_id})
 
 
 def _r(x: float) -> float | None:

@@ -752,3 +752,23 @@ export function useRevokeWidgetKey() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["widget-keys"] }),
   });
 }
+
+// ------------------------------------------------------------------ push ---
+
+export type PushDevice = { id: string; label: string | null; created_at: string; last_sent_at: string | null;
+  failures: number; endpoint: string };
+
+export function usePushDevices() {
+  return useQuery({ queryKey: ["push-devices"], queryFn: () => request<PushDevice[]>("/push/devices") });
+}
+
+export function usePushAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { path: string; method?: string; body?: unknown }) =>
+      request<Record<string, unknown>>(`/push/${v.path}`, {
+        method: v.method ?? "POST", body: v.body === undefined ? undefined : JSON.stringify(v.body),
+      }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["push-devices"] }),
+  });
+}

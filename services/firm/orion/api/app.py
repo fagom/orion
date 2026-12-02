@@ -15,6 +15,7 @@ from sqlalchemy import Engine, text
 
 from orion.api.auth import auth_from_settings, auth_router, require_session
 from orion.api.firm_routes import router as firm_router
+from orion.api.push_routes import push_router
 from orion.api.widget import widget_router
 from orion.config.schema import KINDS, get_kind
 from orion.config.store import (
@@ -52,6 +53,7 @@ def create_app(engine: Engine | None = None, *, seed: bool = True, run_firm: boo
             logging.getLogger("httpx").setLevel(logging.WARNING)
 
             app.state.runner = FirmRunner(app.state.engine)
+            app.state.pusher = app.state.runner.alerts.pusher
             app.state.runner.start_thread()
         yield
         if app.state.runner is not None:
@@ -87,6 +89,7 @@ def create_app(engine: Engine | None = None, *, seed: bool = True, run_firm: boo
     app.include_router(_routes(), prefix="/api")
     app.include_router(firm_router(), prefix="/api")
     app.include_router(widget_router(), prefix="/api")
+    app.include_router(push_router(), prefix="/api")
 
     if WEB_DIST.exists():
         app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")

@@ -481,6 +481,24 @@ class RoutinesConfig(ConfigModel):
     research_cron: str = param("0 9 * * 6", label="Strategy research", section="Research", widget="cron")
 
 
+# ---------------------------------------------------------------- alerts -----
+
+
+class AlertsConfig(ConfigModel):
+    """Push notifications to phones and browsers that turned alerts on (Firm -> Alerts)."""
+
+    enabled: bool = param(True, label="Trade alerts", help="Master switch for every alert.", section="Alerts",
+                          widget="toggle")
+    desks: list[str] = param(
+        default_factory=lambda: ["index-options", "mcx-futures"], label="Desks",
+        help="Desk keys that send alerts.", section="Alerts", widget="multiselect",
+    )
+    on_entry: bool = param(True, label="When a trade opens", section="Alerts", widget="toggle")
+    on_exit: bool = param(True, label="When a trade closes", help="Stop, target, trail, square-off.",
+                          section="Alerts", widget="toggle")
+    on_halt: bool = param(True, label="When the account guard halts the day", section="Alerts", widget="toggle")
+
+
 # ---------------------------------------------------------------- guard ------
 
 
@@ -792,6 +810,8 @@ KINDS: dict[str, Kind] = {
         Kind("risk", RiskConfig, "Risk", "Hard limits enforced by the deterministic risk gate.", True, "firm"),
         Kind("guard", AccountGuardConfig, "Account guard",
              "Daily hard stop from the real account balance and day P&L, and Orion's paper P&L.", True, "firm"),
+        Kind("alerts", AlertsConfig, "Alerts", "Push notifications when desks open or close trades.", True,
+             "firm"),
         Kind("paper", PaperBrokerConfig, "Paper broker", "Fill simulation and charges.", True, "trading"),
         Kind("scoring", ScoringConfig, "Scoring", "Candidate scoring weights and thresholds.", True, "trading"),
         Kind("longterm", LongTermConfig, "Long-term book",

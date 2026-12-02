@@ -497,8 +497,11 @@ def router() -> APIRouter:
         try:
             with OpenAlgoReadClient() as client:
                 from orion.firm.instruments import LiveExpiries, LiveOptionPicker
+                from orion.firm.option_chain import LiveChainSource
+
                 engine = IntradayEngine(ledger, OpenAlgoMarket(client), build_reviewer(ledger),
-                                        LiveExpiries(client), LiveOptionPicker(client))
+                                        LiveExpiries(client), LiveOptionPicker(client),
+                                        chains=LiveChainSource(client))
                 res = engine.scan(snap, desk_key, datetime.now(IST))
         except OpenAlgoError as e:
             raise HTTPException(502, str(e)) from None

@@ -71,7 +71,7 @@ def test_push_api(clean_engine):
         assert c.post("/api/push/subscribe", json={**sub, "endpoint": "http://evil"}).status_code == 422
         assert c.delete(f"/api/push/devices/{devs[0]['id']}").status_code == 200
         assert c.get("/api/push/devices").json() == []
-        assert c.get("/api/config/alerts/default").json()["data"]["desks"] == ["index-options", "mcx-futures"]
+        assert c.get("/api/config/alerts/default").json()["data"]["desks"] == ["index-options", "mcx-futures", "mcx-options"]
 
 
 def test_engine_emits_entry_and_exit_events():

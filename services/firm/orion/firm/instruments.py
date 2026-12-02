@@ -107,6 +107,16 @@ def resolve(snap: Snapshot, desk: DeskConfig, name: str, now: datetime,
             expiries: ExpirySource | None) -> Tradable | None:
     if desk.instrument == "equity":
         return Tradable(name, name, desk.exchange, "equity", 1.0, sector_of(name))
+    if desk.instrument == "options" and desk.exchange == "MCX":
+        # MCX options are written on the futures: the desk scans the front-month future, and the option is
+        # picked when a signal fires.
+        spec = snap.contracts.get(name.upper())
+        if spec is None or expiries is None:
+            return None
+        exp = front_month(expiries.expiries(name, "MCX", now.date()), now.date(), desk.roll_days_before_expiry)
+        if exp is None:
+            return None
+        return Tradable(name, futures_symbol(name, exp), "MCX", "options", spec.multiplier, spec.group, exp)
     if desk.instrument == "options":
         # The desk scans the index; the option contract is picked when a signal fires.
         idx_exchange, _ = UNDERLYINGS.get(name.upper(), ("NSE_INDEX", "NFO"))

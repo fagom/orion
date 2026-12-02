@@ -32,6 +32,7 @@ from orion.firm.instruments import LiveExpiries, LiveOptionPicker
 from orion.firm.intraday import IntradayEngine
 from orion.firm.journal import write_journal
 from orion.firm.ledger import DbLedger
+from orion.firm.option_chain import LiveChainSource
 from orion.firm.market import OpenAlgoMarket
 from orion.firm.review import Reviewer
 from orion.notify.alerts import TradeAlerts
@@ -125,6 +126,10 @@ class RunnerStatus:
                 "last_journal_at": iso(self.last_journal_at), "activity": dict(self.activity)}
 
 
+#: MCX evening hours for option-chain snapshots (the commodity options desk's session).
+MCX_OPTIONS_OPEN, MCX_OPTIONS_CLOSE = "17:00", "23:30"
+
+
 def chain_slot(session_open: datetime, now: datetime, every_min: int) -> datetime:
     """The latest clock-aligned slot at or before `now`: open, open+N, open+2N… (09:15, 09:30, 09:45 for 15)."""
     step = timedelta(minutes=every_min)
@@ -143,7 +148,8 @@ class FirmRunner:
         self.alerts = TradeAlerts(self.store, Pusher(self.engine, get_settings().push_subject))
         self.firm = IntradayEngine(self.ledger, OpenAlgoMarket(self.client, CandleStore(self.engine)),
                                    self.reviewer, LiveExpiries(self.client), LiveOptionPicker(self.client),
-                                   on_activity=self.status.set_activity, on_trade=self.alerts.on_trade)
+                                   on_activity=self.status.set_activity, on_trade=self.alerts.on_trade,
+                                   chains=LiveChainSource(self.client))
         self.guard = AccountGuard(self.client, self.ledger, self.engine)
         self.holidays = Holidays(self.client)
         self._journaled: set[tuple[date, str]] = set()
@@ -159,6 +165,7 @@ class FirmRunner:
         with self.engine.connect() as c:
             last_chain = c.execute(text("select max(started_at) from recorder_runs where kind = 'chain'")).scalar_one()
         self._chain_slot: datetime | None = last_chain.astimezone(IST) if last_chain else None
+        self._mcx_chain_slot: datetime | None = None
 
     # ---------------------------------------------------------------- loop
     def run_forever(self) -> None:
@@ -214,6 +221,14 @@ class FirmRunner:
             if self._chain_slot is None or self._chain_slot < slot:
                 self._chain_slot = slot
                 Recorder(self.client, self.engine, rec_cfg).snapshot_chains()
+        mcx_open = datetime.combine(now.date(), _hhmm(MCX_OPTIONS_OPEN), IST)
+        mcx_close = datetime.combine(now.date(), _hhmm(MCX_OPTIONS_CLOSE), IST)
+        if (rec_cfg.enabled and rec_cfg.chain_snapshot_min > 0 and rec_cfg.mcx_option_underlyings
+                and mcx_open <= now <= mcx_close and self.holidays.is_trading_day(now.date(), "MCX")):
+            slot = chain_slot(mcx_open, now, rec_cfg.chain_snapshot_min)
+            if self._mcx_chain_slot is None or self._mcx_chain_slot < slot:
+                self._mcx_chain_slot = slot
+                Recorder(self.client, self.engine, rec_cfg).snapshot_chains(mcx=True)
 
         # 2a. long-term desk: weekly rebalance in its own thread; fills and marks during NSE hours
         lt_cfg = LongTermConfig.model_validate(self.store.get("longterm").data)

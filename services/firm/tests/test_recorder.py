@@ -42,7 +42,8 @@ class FakeClient:
 
 
 CFG = RecorderConfig(option_underlyings=["NIFTY"], option_expiries=1, strikes_each_side=2,
-                     futures=["CRUDEOIL"], futures_months=2, intervals=["5m"], request_spacing_s=0.05)
+                     futures=["CRUDEOIL"], futures_months=2, intervals=["5m"], request_spacing_s=0.05,
+                     mcx_option_underlyings=[])
 
 
 def test_expiry_formats():

@@ -164,6 +164,10 @@ class PaperBrokerConfig(ConfigModel):
                                unit="%", ge=0, le=1, step=0.0001)
     stamp_duty_futures_buy_pct: float = param(0.002, label="Stamp duty (futures, buy side)",
                                               section="Commodity rates", unit="%", ge=0, le=1, step=0.001)
+    ctt_options_sell_pct: float = param(0.05, label="CTT (commodity options, sell premium)",
+                                        section="Commodity rates", unit="%", ge=0, le=1, step=0.001)
+    mcx_options_txn_pct: float = param(0.0418, label="MCX transaction charge (options premium)",
+                                       section="Commodity rates", unit="%", ge=0, le=1, step=0.0001)
     delivery_brokerage_per_order_inr: float = param(
         0, label="Delivery (CNC) brokerage per order", section="Delivery rates", unit="₹", ge=0, le=100,
     )
@@ -246,6 +250,7 @@ AgentRole = Literal[
     "strategy_researcher",
     "portfolio_manager",
     "equity_research",
+    "options_strategist",
 ]
 Provider = Literal["anthropic", "openai"]
 Effort = Literal["low", "medium", "high"]
@@ -315,8 +320,9 @@ class DeskConfig(ConfigModel):
     )
     instrument: Literal["equity", "futures", "options"] = param(
         "equity", label="Instrument", help="futures: the watchlist names underlyings (e.g. CRUDEOIL) and the "
-        "desk trades their front-month contract, sized in lots. options: the watchlist names indices (e.g. NIFTY); "
-        "signals run on the index and the desk buys calls (long signals) or puts (short signals).",
+        "desk trades their front-month contract, sized in lots. options: the watchlist names indices (e.g. NIFTY) or, "
+        "on MCX, commodities (signals run on the front-month future); the desk buys calls (long signals) or puts "
+        "(short signals).",
         section="Desk", widget="select",
     )
     capital_inr: float | None = param(
@@ -393,6 +399,34 @@ class DeskConfig(ConfigModel):
         "lets the premium fall more than this.", section="Options", unit="%", ge=5, le=100, step=5,
         risk="increase",
     )
+    option_lots: int = param(
+        1, label="Lots per trade", help="Options desks buy this many lots per trade (the risk gate still caps the "
+        "premium).", section="Options", unit="lots", ge=1, le=50, risk="increase",
+    )
+    option_strategist: bool = param(
+        True, label="Options Strategist picks the strike", help="Reads the option chain's Greeks, IV, decay and "
+        "liquidity and picks the strike and expiry, or skips the trade. Off: the fixed Strike setting above.",
+        section="Options", widget="toggle",
+    )
+    option_include_minis: bool = param(
+        True, label="Offer mini contracts", help="MCX: also consider CRUDEOILM / NATURALGASM options for "
+        "CRUDEOIL / NATURALGAS signals (a tenth or a fifth of the exposure and premium).", section="Options",
+        widget="toggle",
+    )
+    option_prefer_mini: bool = param(
+        True, label="Prefer the mini when both qualify", section="Options", widget="toggle",
+    )
+    option_max_spread_pct: float = param(
+        1.5, label="Max bid/ask spread", section="Options", unit="% of premium", ge=0.1, le=10, step=0.1,
+        risk="increase",
+    )
+    option_max_theta_pct_day: float = param(
+        6, label="Max time decay", help="Theta as % of the premium per day; faster-decaying strikes are skipped.",
+        section="Options", unit="%/day", ge=0.5, le=50, step=0.5, risk="increase",
+    )
+    option_min_oi: int = param(50, label="Min open interest", section="Options", unit="contracts", ge=0, le=1_000_000)
+    option_min_volume: int = param(100, label="Min volume today", section="Options", unit="contracts", ge=0,
+                                   le=10_000_000)
     roll_days_before_expiry: int = param(
         3, label="Roll futures this many days before expiry", help="Trade the next contract month once the "
         "front month is this close to expiry (MCX tender/delivery period).", section="Futures", unit="days",
@@ -490,7 +524,7 @@ class AlertsConfig(ConfigModel):
     enabled: bool = param(True, label="Trade alerts", help="Master switch for every alert.", section="Alerts",
                           widget="toggle")
     desks: list[str] = param(
-        default_factory=lambda: ["index-options", "mcx-futures"], label="Desks",
+        default_factory=lambda: ["index-options", "mcx-futures", "mcx-options"], label="Desks",
         help="Desk keys that send alerts.", section="Alerts", widget="multiselect",
     )
     on_entry: bool = param(True, label="When a trade opens", section="Alerts", widget="toggle")
@@ -567,6 +601,12 @@ class RecorderConfig(ConfigModel):
         15, label="Chain snapshot every", help="IV, OI, bid/ask and Greeks for the nearest expiry during market "
         "hours. 0 turns snapshots off.", section="Options", unit="min", ge=0, le=120,
     )
+    mcx_option_underlyings: list[str] = param(
+        default_factory=lambda: ["CRUDEOIL", "CRUDEOILM", "NATURALGAS", "NATURALGASM", "GOLDM", "SILVERM"],
+        label="MCX option underlyings", help="Option chains every snapshot interval during MCX hours, and candles "
+        "for the strikes near the money at the daily recording.", section="MCX options", widget="multiselect",
+    )
+    mcx_strikes_each_side: int = param(8, label="MCX strikes each side of ATM", section="MCX options", ge=2, le=30)
     futures: list[str] = param(
         default_factory=lambda: ["CRUDEOIL", "CRUDEOILM", "NATURALGAS", "NATURALGASM", "GOLDM", "SILVERM"],
         label="MCX futures", section="Futures", widget="multiselect",

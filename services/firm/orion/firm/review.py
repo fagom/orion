@@ -67,6 +67,26 @@ NOTE_SCHEMA: dict[str, Any] = {
     },
 }
 
+STRIKE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["action", "symbol", "confidence", "reasons"],
+    "properties": {
+        "action": {"type": "string", "enum": ["buy", "skip"]},
+        "symbol": {"type": "string", "description": "One symbol from the eligible rows when buying; empty to skip."},
+        "confidence": {"type": "number", "description": "0 to 1."},
+        "reasons": {"type": "array", "items": {"type": "string"}, "description": "1 to 4 short reasons with numbers."},
+    },
+}
+
+
+class StrikeChoice(BaseModel):
+    action: Literal["buy", "skip"]
+    symbol: str = ""
+    confidence: float = Field(ge=0, le=1)
+    reasons: list[str] = Field(min_length=1, max_length=5)
+
+
 VERDICT_RULES = """
 Answer with one verdict:
 - action "approve" with size_multiplier 1.0 to take the trade at the proposed size;
@@ -201,6 +221,35 @@ class Reviewer:
         if data is None:
             return ReviewStep(key, "risk_note", "error", 1.0, run.error or "failed", run.id)
         return ReviewStep(key, "risk_note", "note", 1.0, str(data.get("summary", "")), run.id)
+
+    def select_option(self, snap: Snapshot, signal: dict[str, Any], table: str, eligible: set[str],
+                      now: datetime) -> tuple[ReviewStep | None, StrikeChoice | None]:
+        """The Options Strategist picks a contract from the eligible rows, or skips. Returns (None, None) when the
+        strategist is unavailable (no agent, agents off, budget exhausted): the caller falls back to the rule."""
+        found = next(((k, a) for k, a in snap.agents.items() if a.role == "options_strategist" and a.enabled), None)
+        if found is None or not snap.scoring.use_agents:
+            return None, None
+        key, agent = found
+        if self._budget_exhausted(snap, key, now):
+            return None, None
+        user = ("Choose the option to buy for this signal, or skip.\n\nSignal:\n" + json.dumps(signal, default=str, indent=1)
+                + "\n\nCandidate contracts:\n" + table)
+        run, data = self._call(snap, key, agent, None, "strike_selection", user, STRIKE_SCHEMA,
+                               label=f"choosing a {signal.get('option_type')} on {signal.get('underlying')}")
+        if data is None:
+            return ReviewStep(key, "strike_selection", "error", 0.0, run.error or "failed", run.id), None
+        try:
+            choice = StrikeChoice.model_validate(data)
+        except ValidationError as e:
+            return ReviewStep(key, "strike_selection", "error", 0.0, f"Invalid answer: {e.errors()[0]['msg']}",
+                              run.id), None
+        note = "; ".join(choice.reasons)
+        if choice.action == "skip":
+            return ReviewStep(key, "strike_selection", "reject", 0.0, note, run.id), choice
+        if choice.symbol not in eligible:
+            return ReviewStep(key, "strike_selection", "error", 0.0,
+                              f"Picked {choice.symbol or 'nothing'}, which is not an eligible row", run.id), None
+        return ReviewStep(key, "strike_selection", "approve", 1.0, f"{choice.symbol}: {note}", run.id), choice
 
     # --------------------------------------------------------------- helpers
     @staticmethod
@@ -353,6 +402,8 @@ class Reviewer:
                 "index_signal": {"side": f.get("index_side"), "entry": f.get("index_entry"),
                                  "stop": f.get("index_stop"), "target": f.get("index_target")},
             }
+            if f.get("chain"):  # chosen from the live chain by the Options Strategist (or its rule)
+                facts["option"]["chain_metrics"] = f["chain"]
         if ctx.instrument == "futures":
             facts["contract"] = {"multiplier_inr_per_point_per_lot": ctx.multiplier,
                                  "expiry": ctx.contract_expiry.isoformat() if ctx.contract_expiry else None,

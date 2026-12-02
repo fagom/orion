@@ -75,6 +75,9 @@ def agent_duty(snap: Snapshot, agent_key: str, desks: dict[str, dict], now: date
         return {"duty": "disabled", "desks": [], "next": None, "note": "Disabled"}
     if a.role == "desk_analyst":
         mine = [k for k, d in desks.items() if d["analyst_agent"] == agent_key and d["enabled"]]
+    elif a.role == "options_strategist":
+        mine = [k for k, d in desks.items() if d["enabled"] and snap.desks[k].instrument == "options"
+                and snap.desks[k].option_strategist]
     elif a.role in ("cio", "risk_officer"):
         mine = [k for k, d in desks.items() if d["enabled"]]
     elif a.role == "journal":
@@ -100,6 +103,8 @@ def agent_duty(snap: Snapshot, agent_key: str, desks: dict[str, dict], now: date
             note += " (consulted on escalations)"
         elif a.role == "risk_officer":
             note += " (explains risk-gate blocks)"
+        elif a.role == "options_strategist":
+            note += " (picks the strike on option signals)"
         return {"duty": "on_duty", "desks": mine, "next": scans[0] if scans else None, "note": note}
     opens = sorted((desks[k]["session_open"], desks[k]["name"]) for k in mine)
     return {"duty": "off_duty", "desks": mine, "next": scans[0] if scans else None,

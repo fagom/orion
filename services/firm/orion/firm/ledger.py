@@ -124,12 +124,22 @@ class MemoryLedger:
         self.decisions[did] = {**rec, "id": did}
         return did
 
+    def option_signal_seen(self, desk_key: str, underlying: str, setup: str, side: str, day) -> bool:
+        """An options desk already acted (bought or skipped) on this setup and direction today."""
+        return any(d["desk_key"] == desk_key and d.get("underlying") == underlying and d["setup"] == setup
+                   and (d.get("features") or {}).get("index_side") == side and d["session_date"] == day
+                   for d in self.decisions.values())
+
     def update_decision(self, decision_id: str, **fields: Any) -> None:
         self.decisions[decision_id].update(fields)
 
     # agent runs ------------------------------------------------------
     def save_agent_run(self, run: AgentRunRow) -> None:
         self.agent_runs[run.id] = run
+
+    def link_agent_run(self, run_id: str, decision_id: str) -> None:
+        if run_id in self.agent_runs:
+            self.agent_runs[run_id].decision_id = decision_id
 
     def month_spend(self, month_start: datetime, agent_key: str | None = None) -> float:
         return sum(r.cost_usd for r in self.agent_runs.values() if agent_key is None or r.agent_key == agent_key)
@@ -209,6 +219,13 @@ class DbLedger:
             ).scalar_one_or_none()
         return str(rid) if rid else None
 
+    def option_signal_seen(self, desk_key: str, underlying: str, setup: str, side: str, day) -> bool:
+        with self.engine.connect() as c:
+            return c.execute(text(
+                "select exists (select 1 from decisions where mode = :m and desk_key = :k and underlying = :u "
+                "and setup = :s and features->>'index_side' = :side and session_date = :d)"),
+                {"m": self.mode, "k": desk_key, "u": underlying, "s": setup, "side": side, "d": day}).scalar_one()
+
     def update_decision(self, decision_id: str, **fields: Any) -> None:
         if not fields:
             return
@@ -218,6 +235,10 @@ class DbLedger:
             c.execute(text(f"update decisions set {sets} where id = :id"), {**params, "id": decision_id})
 
     # agent runs ------------------------------------------------------
+    def link_agent_run(self, run_id: str, decision_id: str) -> None:
+        with self.engine.begin() as c:
+            c.execute(text("update agent_runs set decision_id = :d where id = :i"), {"d": decision_id, "i": run_id})
+
     def save_agent_run(self, r: AgentRunRow) -> None:
         with self.engine.begin() as c:
             c.execute(

@@ -6,6 +6,7 @@ Rates are config (Settings → Paper broker) because they change; OpenAlgo's
 * equity intraday: STT on sell, NSE transaction charge, SEBI fee, stamp duty on buy
 * commodity futures (MCX, non-agri): CTT on sell, MCX transaction charge, SEBI fee,
   stamp duty on buy
+* MCX options (buyer, on premium): CTT on the sell premium, MCX options transaction charge
 * index options (buyer, on premium): STT on the sell premium, NSE options transaction
   charge, SEBI fee, stamp duty on the buy premium
 * delivery (CNC, long-term book): STT on both sides, NSE transaction charge, SEBI fee,
@@ -35,7 +36,7 @@ class Charges:
 
 
 def round_trip(cfg: PaperBrokerConfig, *, side: str, qty: int, entry: float, exit: float,
-               multiplier: float = 1.0, instrument: str = "equity") -> Charges:
+               multiplier: float = 1.0, instrument: str = "equity", exchange: str = "") -> Charges:
     units = qty * multiplier
     buy_value = units * (entry if side == "BUY" else exit)
     sell_value = units * (exit if side == "BUY" else entry)
@@ -56,6 +57,10 @@ def round_trip(cfg: PaperBrokerConfig, *, side: str, qty: int, entry: float, exi
         tax = turnover * cfg.stt_delivery_pct / 100
         exch = turnover * cfg.exchange_txn_pct / 100
         stamp = buy_value * cfg.stamp_duty_delivery_buy_pct / 100
+    elif instrument == "options" and exchange == "MCX":  # commodity option buyer: CTT on the sell premium
+        tax = sell_value * cfg.ctt_options_sell_pct / 100
+        exch = turnover * cfg.mcx_options_txn_pct / 100
+        stamp = buy_value * cfg.stamp_duty_options_buy_pct / 100
     elif instrument == "options":  # option buyer: values are premium turnover
         tax = sell_value * cfg.stt_options_sell_pct / 100
         exch = turnover * cfg.options_txn_pct / 100

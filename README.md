@@ -112,14 +112,29 @@ capital and its analyst agent.
 
 | Desk | Instrument | Universe | Session | Bars | Default setup and exit |
 |---|---|---|---|---|---|
-| **Large-cap Intraday** | Cash equities (MIS) | 20 liquid NSE large caps | 09:15–15:30, last entry 15:00 | 5m | EMA pullback |
-| **Index Options** | Buys calls/puts on the index signal | NIFTY, BANKNIFTY, FINNIFTY, SENSEX | 09:15–15:30 | 5m | EMA pullback, 2 ATR stop, partial at 1R, trailing exit |
+| **Large-cap Intraday** (off by default in the reference deployment) | Cash equities (MIS) | 20 liquid NSE large caps | 09:15–15:30, last entry 15:00 | 5m | EMA pullback |
+| **Index Options** | Buys 1 lot of a call/put on the index signal | NIFTY, BANKNIFTY, FINNIFTY, SENSEX | 09:15–15:30 | 5m | EMA pullback, 2 ATR stop, partial at 1R, trailing exit |
+| **MCX Options** | Buys 1 lot of a call/put on the commodity future's signal (minis offered too) | CRUDEOIL (+CRUDEOILM), NATURALGAS (+NATURALGASM), GOLDM, SILVERM | 17:00–23:30 | 15m | EMA pullback, 2 ATR stop, 1.5R target, breakeven at 1R |
 | **MCX Futures** | Commodity futures | CRUDEOIL, NATURALGAS, GOLDM, SILVERM | 17:00–23:30 | 15m | EMA pullback, 2 ATR stop, 1.5R target, breakeven at 1R |
 | **Long-term** | Delivery equities | 50 large caps | Weekly rebalance | Daily | Screen → research → PM (see below) |
 
-The options desk trades the **index's** signal. It picks the contract through OpenAlgo (nearest expiry, strike
-by moneyness), converts the index stop into a premium stop using delta, and shares one premium cap across the
-four indices.
+The options desks trade the **underlying's** signal (the index, or on MCX the front-month future that the
+commodity's options are written on) and buy one lot of an option. Which option is decided per signal:
+
+1. **Chain analysis** (`firm/option_chain.py`, deterministic). For the nearest allowed expiry and the next one,
+   and on MCX for the mini contract too (CRUDEOILM, NATURALGASM), Orion reads the option chain with Greeks from
+   OpenAlgo and computes, per strike from ITM2 to OTM3: cost per lot, bid/ask spread, volume, OI, IV, delta,
+   gamma, theta and **theta as % of the premium per day**, the premium expected if the target is hit, and the
+   premium reward-to-risk after a session's decay. Hard filters (max spread, min volume and OI, max decay, the
+   premium cap) remove what should never be bought, each with its reason.
+2. **Options Strategist** (agent) picks one eligible contract, or **skips** the trade when nothing is worth the
+   decay and spread. A skip is recorded as a vetoed decision with its reasons. If the strategist is off, out of
+   budget or answers with something unusable, a rule picks the best eligible row (the mini when preferred).
+3. The desk analyst reviews the chosen option with its Greeks; the risk gate checks the premium cap; the
+   underlying's stop and target become premium levels via delta.
+
+Each setup and direction is acted on (bought or skipped) at most once per underlying per day, which also bounds
+the strategist's cost.
 
 Desks, watchlists and everything else are editable on the dashboard. See [Configuration](#configuration).
 
@@ -132,6 +147,7 @@ Desks, watchlists and everything else are editable on the dashboard. See [Config
 | **CIO** | Final reviewer on escalation: grey-zone scores, or when the day's loss passes a trigger |
 | **Risk Officer** | Writes risk notes on open exposure and the day's state |
 | **Large-cap / Options / Commodities Analyst** | Each desk's reviewer: approve, reject or reduce with reasons |
+| **Options Strategist** | On options desks, reads the chain's Greeks, IV, decay and liquidity and picks the strike and expiry (or skips) |
 | **Journal** | Writes a post-mortem for every closed trade after each session |
 | **Equity Research** | Writes theses for the long-term shortlist |
 | **Portfolio Manager** | Proposes long-term buys and sells within the limits |
@@ -148,6 +164,7 @@ configured. Agents can be switched off per desk (review mode `deterministic`).
 
 ```
 bar close (+5 s) ─▶ scanner: setup fires, score = setup quality × regime × higher-timeframe alignment
+                ─▶ options desks only: Options Strategist picks the contract from the chain (or skips)
                 ─▶ desk analyst agent ─▶ approve / reject / reduce (× size)
                 ─▶ CIO, only on escalation
                 ─▶ risk gate (deterministic, final)
@@ -211,7 +228,9 @@ A delivery paper book (₹10,00,000 by default), rebalanced weekly (Friday 18:30
 - **Evening (weekdays)**: 1-minute candles for the options and futures in play, plus the underlyings. A missed
   evening is caught up at the next start.
 - **During market hours**: option-chain snapshots on clock slots (every 15 minutes by default) for the four
-  indices: price, OI, IV, bid/ask and Greeks for the nearest expiry.
+  indices: price, OI, IV, bid/ask and Greeks for the nearest expiry. During MCX hours (17:00–23:30) the same
+  for CRUDEOIL, CRUDEOILM, NATURALGAS, NATURALGASM, GOLDM and SILVERM options, and the evening recording stores
+  candles for their strikes near the money, so MCX option strategies can be backtested later.
 - **Storage**: candles are written as monthly Parquet files (`<exchange>/<interval>/<symbol>/<YYYY-MM>.parquet`,
   zstd), about 22 bytes per candle and roughly 4–5 MB per trading day, when `ORION_CANDLES_DIR` is set.
   Otherwise they go to a Postgres table. Chain snapshots older than 30 days are moved to Parquet as well.

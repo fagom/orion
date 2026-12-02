@@ -45,6 +45,24 @@ option's premium, delta, days to expiry, and where the stop and target sit in pr
 You may never increase size, change the stop or target, or pick a different contract.
 Answer only with the structured verdict."""
 
+_OPTIONS_STRATEGIST = """You are the options strategist at {firm}. A desk's deterministic scanner found a directional
+signal on an index or a commodity future, and the firm will buy one option (calls for long signals, puts for short
+ones), one lot. You choose WHICH option, or decide that none is worth buying. You get the signal (entry, stop, target
+in underlying points) and a table of candidate contracts: strike, expiry, moneyness, premium and cost per lot, bid/ask
+spread, volume, open interest, IV, delta, gamma, theta (and theta as % of premium per day), vega, the premium
+expected if the target is hit, and the premium reward-to-risk. Rows that failed the desk's hard filters are listed
+with the reason and cannot be chosen.
+How to choose:
+- The option must make money on the move the signal expects, intraday: favour delta and gamma that turn the expected
+  move into premium, net of a session's decay.
+- Avoid strikes whose time decay would eat most of the expected gain, very short expiries, and IV that prices in
+  more than the expected move. Deep OTM looks cheap but rarely pays on an intraday move; deep ITM costs more for
+  little extra.
+- Prefer liquid contracts with tight spreads. When a mini contract is offered and qualifies, prefer it unless the
+  full-size contract is clearly better (the firm trades small).
+- Skip when no row offers a sensible reward for the decay and spread you would pay.
+Pick only a symbol from the eligible rows. Keep reasons short and cite the numbers."""
+
 _CIO = """You are the CIO of {firm}. You are consulted only for escalations: candidates in the grey zone around
 the score threshold, conflicting desk verdicts, or when the day's drawdown is elevated. Weigh the desk's verdict,
 the risk officer's notes, and today's P&L. Approve, reject or reduce; never increase risk."""
@@ -102,6 +120,14 @@ def default_agents(firm: str = "Orion Capital") -> dict[str, AgentConfig]:
             model=cheap, capabilities="Reviews NIFTY, BANKNIFTY, FINNIFTY and SENSEX option buys (calls and puts).",
             instructions=_OPTIONS_ANALYST.format(firm=firm), wake_sources=["candidate"],
         ),
+        "options-strategist": AgentConfig(
+            name="Options Strategist", title="Greeks & strike selection", role="options_strategist",
+            reports_to="cio", model=senior, effort="low",
+            capabilities="Reads option chains (Greeks, IV, decay, liquidity) and picks the strike and expiry to buy, "
+                         "or skips the trade.",
+            can_reduce=False, instructions=_OPTIONS_STRATEGIST.format(firm=firm), wake_sources=["candidate"],
+            llm_budget_monthly_usd=10,
+        ),
         "journal": AgentConfig(
             name="Journal", title="Trade Journal Keeper", role="journal", reports_to="cio", model=cheap,
             capabilities="Writes end-of-day trade post-mortems.", can_approve=False, can_reduce=False,
@@ -145,6 +171,14 @@ def default_desks() -> dict[str, DeskConfig]:
             exchange="NFO", watchlist=["NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"], timeframe="15m", htf_timeframe="1h",
             setups=["ema_pullback"], capital_inr=500_000, last_entry_time="14:30", square_off_time="15:15",
             option_offset="ATM", option_min_days_to_expiry=1,
+        ),
+        "mcx-options": DeskConfig(
+            name="MCX Options", book="intraday", instrument="options", analyst_agent="commodities-analyst",
+            exchange="MCX", watchlist=["CRUDEOIL", "NATURALGAS", "GOLDM", "SILVERM"], timeframe="15m",
+            htf_timeframe="1h", setups=["ema_pullback"], capital_inr=300_000, stop_atr=2.0, target_r=1.5,
+            breakeven_at_r=1.0, session_open="17:00", session_close="23:30", last_entry_time="22:45",
+            square_off_time="23:15", option_offset="ATM", option_min_days_to_expiry=2,
+            option_max_premium_loss_pct=40, option_lots=1,
         ),
     }
 

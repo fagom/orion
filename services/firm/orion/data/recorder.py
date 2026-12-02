@@ -47,7 +47,19 @@ UNDERLYINGS: dict[str, tuple[str, str]] = {
     "NIFTYNXT50": ("NSE_INDEX", "NFO"),
     "SENSEX": ("BSE_INDEX", "BFO"),
     "BANKEX": ("BSE_INDEX", "BFO"),
+    # MCX options are written on the commodity's futures; OpenAlgo's option chain takes the commodity name on MCX.
+    "CRUDEOIL": ("MCX", "MCX"),
+    "CRUDEOILM": ("MCX", "MCX"),
+    "NATURALGAS": ("MCX", "MCX"),
+    "NATURALGASM": ("MCX", "MCX"),
+    "GOLD": ("MCX", "MCX"),
+    "GOLDM": ("MCX", "MCX"),
+    "SILVER": ("MCX", "MCX"),
+    "SILVERM": ("MCX", "MCX"),
 }
+
+#: MCX mini contracts whose options can stand in for the full contract's (same price, smaller lot).
+MCX_MINIS: dict[str, str] = {"CRUDEOIL": "CRUDEOILM", "NATURALGAS": "NATURALGASM"}
 
 
 def compact_expiry(expiry: str) -> str:
@@ -99,11 +111,11 @@ class Recorder:
         if recorded_any:
             res.contracts += 1
 
-    def _chain(self, underlying: str, idx_exchange: str, expiry: str) -> dict:
+    def _chain(self, underlying: str, idx_exchange: str, expiry: str, strikes: int | None = None) -> dict:
         # optionchain returns the whole payload at top level (status, chain, atm_strike, ...)
         data = self.client.call("optionchain", {
             "underlying": underlying, "exchange": idx_exchange, "expiry_date": compact_expiry(expiry),
-            "strike_count": self.cfg.strikes_each_side, "with_greeks": True,
+            "strike_count": strikes or self.cfg.strikes_each_side, "with_greeks": True,
         })
         return data if isinstance(data, dict) else {"chain": data}
 
@@ -141,9 +153,12 @@ class Recorder:
         today = today or datetime.now(IST).date()
         res = RecordResult()
         run_id = self._run_row("eod")
-        for underlying in self.cfg.option_underlyings:
+        option_sets = [(u, self.cfg.strikes_each_side, True) for u in self.cfg.option_underlyings]
+        option_sets += [(u, self.cfg.mcx_strikes_each_side, False) for u in self.cfg.mcx_option_underlyings]
+        for underlying, strikes, record_underlying in option_sets:
             idx_exchange, opt_exchange = UNDERLYINGS.get(underlying, ("NSE_INDEX", "NFO"))
-            self._record_series(underlying, idx_exchange, today, res)
+            if record_underlying:  # indices; MCX futures are recorded below
+                self._record_series(underlying, idx_exchange, today, res)
             try:
                 expiries = self._expiries(underlying, opt_exchange, "options", self.cfg.option_expiries)
             except OpenAlgoError as e:
@@ -151,7 +166,7 @@ class Recorder:
                 continue
             for expiry in expiries:
                 try:
-                    payload = self._chain(underlying, idx_exchange, expiry)
+                    payload = self._chain(underlying, idx_exchange, expiry, strikes)
                     self._save_snapshot(underlying, opt_exchange, expiry, payload)
                     res.snapshots += 1
                 except OpenAlgoError as e:
@@ -207,15 +222,19 @@ class Recorder:
         log.info("Archived %d chain snapshots older than %s", len(df), cutoff.date())
         return len(df)
 
-    def snapshot_chains(self) -> RecordResult:
-        """Nearest-expiry chain for each options underlying (IV/OI/spreads through the day)."""
+    def snapshot_chains(self, mcx: bool = False) -> RecordResult:
+        """Nearest-expiry chain for each options underlying (IV/OI/spreads through the day); `mcx` for the
+        commodity option underlyings during the evening session."""
         res = RecordResult()
         run_id = self._run_row("chain")
-        for underlying in self.cfg.option_underlyings:
+        names = self.cfg.mcx_option_underlyings if mcx else self.cfg.option_underlyings
+        strikes = self.cfg.mcx_strikes_each_side if mcx else None
+        for underlying in names:
             idx_exchange, opt_exchange = UNDERLYINGS.get(underlying, ("NSE_INDEX", "NFO"))
             try:
                 expiry = self._expiries(underlying, opt_exchange, "options", 1)[0]
-                self._save_snapshot(underlying, opt_exchange, expiry, self._chain(underlying, idx_exchange, expiry))
+                self._save_snapshot(underlying, opt_exchange, expiry,
+                                    self._chain(underlying, idx_exchange, expiry, strikes))
                 res.snapshots += 1
             except (OpenAlgoError, IndexError) as e:
                 res.errors.append(f"{underlying} chain: {e}")

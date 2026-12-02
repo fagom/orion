@@ -303,7 +303,7 @@ cd services/firm && uv run python -c "import json; from orion.config.schema impo
 
 </details>
 
-*Real-account figures are blurred in these screenshots. All trading shown is paper.*
+*Screenshots from the reference deployment. All trading shown is paper; the account figures come from the real account, read-only via OpenAlgo.*
 
 ## Run it locally
 

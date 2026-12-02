@@ -89,3 +89,17 @@
   font-size: 13px;
   text-align: center;
 }
+
+/* Full-screen image viewer (medium-zoom). */
+.vp-doc img,
+.home-shot img {
+  cursor: zoom-in;
+}
+.medium-zoom-overlay {
+  z-index: 100;
+}
+.medium-zoom-image--opened {
+  z-index: 101;
+  cursor: zoom-out;
+  border-radius: 6px;
+}

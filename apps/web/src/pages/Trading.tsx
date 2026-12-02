@@ -298,7 +298,7 @@ export function DecisionDetailPage() {
             ["Final qty", String(d.final_qty ?? 0)],
             ["LLM cost", formatUsd(cost)],
           ]} />
-          <Props title="Features" rows={Object.entries(d.features).filter(([k]) => k !== "regime").map(([k, v]) => [k, String(v)])} />
+          <Props title="Features" rows={featureRows(d.features)} />
           <Props title="Config versions" rows={Object.entries(d.config_versions).map(([k, v]) => [k, `v${v}`])} />
           <Props title="IDs" rows={[["decision", d.id.slice(0, 8)], ["scan", d.scan_run_id?.slice(0, 8) ?? "—"], ...d.agent_runs.map((r) => [`run:${r.agent_key}`, r.id.slice(0, 8)] as [string, string])]} />
         </aside>
@@ -595,3 +595,18 @@ export function StrategiesPage() {
   );
 }
 
+
+/** Feature rows for the decision sidebar: nested objects (e.g. the chosen option's chain metrics) are
+ * flattened to "chain.theta_pct_day" rows instead of rendering as "[object Object]". */
+export function featureRows(features: Record<string, unknown>): [string, string][] {
+  const rows: [string, string][] = [];
+  const walk = (prefix: string, value: unknown) => {
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      for (const [k, v] of Object.entries(value)) walk(prefix ? `${prefix}.${k}` : k, v);
+    } else {
+      rows.push([prefix, Array.isArray(value) ? value.join(", ") : String(value)]);
+    }
+  };
+  for (const [k, v] of Object.entries(features)) if (k !== "regime") walk(k, v);
+  return rows;
+}

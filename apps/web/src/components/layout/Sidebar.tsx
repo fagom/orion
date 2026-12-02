@@ -15,6 +15,8 @@ import {
   Layers,
   ListChecks,
   Network,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings2,
   Smartphone,
@@ -23,13 +25,46 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import type { ComponentType } from "react";
+import { createContext, useContext, useEffect, useState, type ComponentType } from "react";
 import { NavLink } from "react-router-dom";
 
 import { useAccount, useAgentsStatus, useAuthAction, useAuthStatus, useConfig, useLtOrders } from "@/api/client";
 import { OrionMark } from "@/components/brand/Logo";
 import { AgentDot } from "@/components/trading/Presence";
 import { cn, initials } from "@/lib/utils";
+
+const STORAGE_KEY = "orion.sidebar.collapsed";
+
+/** Desktop sidebar collapsed to an icon rail; remembered per browser, toggled with ⌘B / Ctrl+B. */
+export function useSidebarCollapsed() {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, collapsed ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+  }, [collapsed]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setCollapsed((c) => !c);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return [collapsed, () => setCollapsed((c) => !c)] as const;
+}
+
+const Collapsed = createContext(false);
 
 type Item = { to: string; label: string; icon: ComponentType<{ className?: string }>; end?: boolean; badge?: number };
 
@@ -56,8 +91,9 @@ const FIRM: Item[] = [
   { to: "/settings", label: "Settings", icon: Settings2 },
 ];
 
-const navClass = ({ isActive }: { isActive: boolean }) =>
+const navClass = ({ isActive }: { isActive: boolean }, collapsed = false) =>
   cn(
+    collapsed && "justify-center",
     "mx-2 flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-(length:--text-compact) font-medium transition-colors",
     isActive
       ? "bg-sidebar-accent text-sidebar-accent-foreground"
@@ -66,18 +102,25 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
 
 function NavItem({ item }: { item: Item }) {
   const Icon = item.icon;
+  const collapsed = useContext(Collapsed);
   return (
-    <NavLink to={item.to} end={item.end} className={navClass}>
+    <NavLink to={item.to} end={item.end} className={(a) => cn(navClass(a, collapsed), "relative")}
+             title={collapsed ? item.label : undefined} aria-label={collapsed ? item.label : undefined}>
       <Icon className="size-4 shrink-0" />
-      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      {!collapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
       {item.badge ? (
-        <span className="rounded-full bg-foreground px-1.5 font-mono text-[10px] text-background">{item.badge}</span>
+        collapsed ? (
+          <span className="absolute top-0.5 right-1 size-2 rounded-full bg-foreground" aria-hidden />
+        ) : (
+          <span className="rounded-full bg-foreground px-1.5 font-mono text-[10px] text-background">{item.badge}</span>
+        )
       ) : null}
     </NavLink>
   );
 }
 
 function SectionLabel({ children }: { children: string }) {
+  if (useContext(Collapsed)) return <div className="mx-4 mt-4 mb-2 border-t border-sidebar-border" aria-hidden />;
   return (
     <div className="px-5 pt-5 pb-1.5 font-mono text-(length:--text-nano) font-medium tracking-widest text-muted-foreground uppercase">
       {children}
@@ -87,15 +130,26 @@ function SectionLabel({ children }: { children: string }) {
 
 function AgentsSection() {
   const agents = useAgentsStatus();
+  const collapsed = useContext(Collapsed);
   return (
     <>
       <SectionLabel>Agents</SectionLabel>
       <div className="flex flex-col gap-0.5">
         {agents.data?.map((a) => (
-          <NavLink key={a.key} to={`/agents/${a.key}`} className={navClass} title={a.doing ? a.doing.doing : a.note}>
-            <AgentDot status={a.status} />
-            <span className="min-w-0 flex-1 truncate">{a.name}</span>
-            {a.status === "working" && <span className="text-[10px] text-[var(--status-agent-running)]">working</span>}
+          <NavLink key={a.key} to={`/agents/${a.key}`} className={(s) => navClass(s, collapsed)}
+                   title={collapsed ? `${a.name}: ${a.doing ? a.doing.doing : a.note}` : a.doing ? a.doing.doing : a.note}>
+            {collapsed ? (
+              <span className="relative grid size-5 place-items-center font-mono text-[10px] text-muted-foreground">
+                {initials(a.name).slice(0, 2)}
+                <AgentDot status={a.status} className="absolute -right-1 -bottom-0.5 ring-2 ring-sidebar" />
+              </span>
+            ) : (
+              <>
+                <AgentDot status={a.status} />
+                <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                {a.status === "working" && <span className="text-[10px] text-[var(--status-agent-running)]">working</span>}
+              </>
+            )}
           </NavLink>
         ))}
         <NavItem item={{ to: "/agents", label: "See all agents", icon: Users, end: true }} />
@@ -128,7 +182,11 @@ const SECTIONS: Record<string, () => React.ReactNode> = {
   ),
 };
 
-export function Sidebar({ onSearch }: { onSearch: () => void }) {
+export function Sidebar({ onSearch, collapsed = false, onToggle }: {
+  onSearch: () => void;
+  collapsed?: boolean;
+  onToggle?: () => void;
+}) {
   const firm = useConfig<{ name: string }>("firm");
   const appearance = useConfig<{ sidebar_sections: string[] }>("appearance");
   const order = appearance.data?.data.sidebar_sections ?? ["trading", "agents", "firm"];
@@ -140,20 +198,37 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const account = useAccount();
   const inboxCount = (pending.data?.length ?? 0) + (account.data?.halted ? 1 : 0);
 
+  const iconBtn = "rounded-md p-1 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground";
+  const toggle = onToggle && (
+    <button type="button" onClick={onToggle} className={iconBtn}
+            aria-label={collapsed ? "Expand sidebar (⌘B)" : "Collapse sidebar (⌘B)"}
+            title={collapsed ? "Expand sidebar (⌘B)" : "Collapse sidebar (⌘B)"}>
+      {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+    </button>
+  );
+
   return (
-    <aside className="flex h-full w-full shrink-0 flex-col md:w-60 border-r border-sidebar-border bg-sidebar">
-      <div className="flex items-center gap-2 px-4 py-4">
-        <OrionMark className="size-7" title={name} />
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</span>
-        <button
-          type="button"
-          onClick={onSearch}
-          className="rounded-md p-1 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
-          aria-label="Search (⌘K)"
-        >
-          <Search className="size-4" />
-        </button>
-      </div>
+    <Collapsed.Provider value={collapsed}>
+    <aside className={cn("flex h-full w-full shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
+      collapsed ? "md:w-14" : "md:w-60")}>
+      {collapsed ? (
+        <div className="flex flex-col items-center gap-2 py-4">
+          <OrionMark className="size-7" title={name} />
+          {toggle}
+          <button type="button" onClick={onSearch} className={iconBtn} aria-label="Search (⌘K)" title="Search (⌘K)">
+            <Search className="size-4" />
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-1 px-4 py-4">
+          <OrionMark className="mr-1 size-7" title={name} />
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</span>
+          <button type="button" onClick={onSearch} className={iconBtn} aria-label="Search (⌘K)">
+            <Search className="size-4" />
+          </button>
+          {toggle}
+        </div>
+      )}
 
       <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-4 scrollbar-auto-hide">
         <div className="flex flex-col gap-0.5">
@@ -165,11 +240,11 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
         ))}
       </nav>
 
-      <div className="flex items-center gap-2 border-t border-sidebar-border px-4 py-3">
-        <span className="grid size-7 place-items-center rounded-full bg-muted font-mono text-[11px] uppercase">
+      <div className={cn("flex items-center gap-2 border-t border-sidebar-border py-3", collapsed ? "flex-col px-2" : "px-4")}>
+        <span title={collapsed ? user?.username ?? "Board" : undefined} className="grid size-7 place-items-center rounded-full bg-muted font-mono text-[11px] uppercase">
           {initials(user?.username ?? "Board").slice(0, 2) || "BO"}
         </span>
-        <span className="min-w-0 flex-1">
+        <span className={cn("min-w-0 flex-1", collapsed && "hidden")}>
           <span className="block truncate text-sm">{user?.username ?? "Board"}</span>
           {user && <span className="block truncate text-[11px] text-muted-foreground">{user.email}</span>}
         </span>
@@ -188,5 +263,6 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
         )}
       </div>
     </aside>
+    </Collapsed.Provider>
   );
 }

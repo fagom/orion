@@ -4,3 +4,4 @@ node_modules/
 public/screenshots/
 public/logo.png
 public/favicon.svg
+.vitepress/theme/fonts/

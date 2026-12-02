@@ -15,7 +15,7 @@ import { HaltBanner } from "@/components/trading/AccountGuard";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { OrionMark } from "@/components/brand/Logo";
 
-import { Sidebar } from "./Sidebar";
+import { Sidebar, useSidebarCollapsed } from "./Sidebar";
 
 /** Applies Settings > Appearance (theme + accent) at runtime. */
 function AppearanceSync() {
@@ -76,6 +76,7 @@ function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (
 export function Layout() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsed, toggleSidebar] = useSidebarCollapsed();
   const location = useLocation();
   const firm = useConfig<{ name: string }>("firm");
   useEffect(() => setMenuOpen(false), [location.pathname]);
@@ -117,7 +118,7 @@ export function Layout() {
           </button>
         </header>
         <div className="hidden md:flex">
-          <Sidebar onSearch={() => setPaletteOpen(true)} />
+          <Sidebar onSearch={() => setPaletteOpen(true)} collapsed={collapsed} onToggle={toggleSidebar} />
         </div>
         {menuOpen && (
           <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Menu">

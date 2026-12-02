@@ -727,3 +727,28 @@ export function useAuthAction<B>(path: "/auth/login" | "/auth/setup" | "/auth/lo
     },
   });
 }
+
+// ---------------------------------------------------------------- widget ---
+
+export type WidgetKey = { id: string; name: string; prefix: string; created_at: string; last_used_at: string | null };
+
+export function useWidgetKeys() {
+  return useQuery({ queryKey: ["widget-keys"], queryFn: () => request<WidgetKey[]>("/widget-keys") });
+}
+
+export function useCreateWidgetKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) =>
+      request<WidgetKey & { key: string }>("/widget-keys", { method: "POST", body: JSON.stringify({ name }) }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["widget-keys"] }),
+  });
+}
+
+export function useRevokeWidgetKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => request<{ ok: boolean }>(`/widget-keys/${id}`, { method: "DELETE" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["widget-keys"] }),
+  });
+}

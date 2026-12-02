@@ -16,6 +16,7 @@ import { JournalPage } from "@/pages/Journal";
 import { OrgPage } from "@/pages/Org";
 import { PortfolioPage } from "@/pages/Portfolio";
 import { InboxPage } from "@/pages/Inbox";
+import { WidgetPage } from "@/pages/Widget";
 import {
   CostsPage,
   DecisionDetailPage,
@@ -49,6 +50,7 @@ const router = createBrowserRouter([
       { path: "/routines", element: <RoutinesPage /> },
       { path: "/strategies", element: <StrategiesPage /> },
       { path: "/costs", element: <CostsPage /> },
+      { path: "/widget", element: <WidgetPage /> },
       { path: "/agents", element: <AgentsPage /> },
       { path: "/agents/:key", element: <AgentDetailPage /> },
       { path: "/org", element: <OrgPage /> },

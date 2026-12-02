@@ -15,6 +15,7 @@ from sqlalchemy import Engine, text
 
 from orion.api.auth import auth_from_settings, auth_router, require_session
 from orion.api.firm_routes import router as firm_router
+from orion.api.widget import widget_router
 from orion.config.schema import KINDS, get_kind
 from orion.config.store import (
     Author,
@@ -85,6 +86,7 @@ def create_app(engine: Engine | None = None, *, seed: bool = True, run_firm: boo
     app.include_router(auth_router(), prefix="/api")
     app.include_router(_routes(), prefix="/api")
     app.include_router(firm_router(), prefix="/api")
+    app.include_router(widget_router(), prefix="/api")
 
     if WEB_DIST.exists():
         app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")

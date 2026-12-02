@@ -409,7 +409,8 @@ async def require_session(request: Request, call_next):
     shows the sign-in screen); only data is protected."""
     auth = request.app.state.auth
     path = request.url.path
-    if auth is None or not path.startswith("/api/") or path.startswith(OPEN_PATHS):
+    # /api/widget authenticates with its own read-only key (see orion.api.widget).
+    if auth is None or not path.startswith("/api/") or path.startswith(OPEN_PATHS) or path == "/api/widget":
         return await call_next(request)
 
     refreshed: Session | None = None

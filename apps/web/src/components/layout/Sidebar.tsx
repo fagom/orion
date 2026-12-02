@@ -15,6 +15,7 @@ import {
   Network,
   Search,
   Settings2,
+  Smartphone,
   ShieldAlert,
   SlidersHorizontal,
   Users,
@@ -46,6 +47,7 @@ const FIRM: Item[] = [
   { to: "/config/risk", label: "Risk", icon: ShieldAlert },
   { to: "/config", label: "Config", icon: SlidersHorizontal, end: true },
   { to: "/costs", label: "Costs", icon: CircleDollarSign },
+  { to: "/widget", label: "Phone widget", icon: Smartphone },
   { to: "/activity", label: "Activity", icon: Activity },
   { to: "/settings", label: "Settings", icon: Settings2 },
 ];

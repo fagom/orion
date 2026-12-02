@@ -10,6 +10,7 @@ import {
   useDailyCharts,
   useDecisions,
   useFirmStatus,
+  useDesksStatus,
   useLive,
   useLtOrders,
   useRunner,
@@ -17,7 +18,7 @@ import {
 import { BarChart, lastNDays } from "@/components/charts/BarChart";
 import { EmptyState, Page, SectionTitle } from "@/components/layout/Layout";
 import { DecisionTable, Pnl } from "@/components/trading/bits";
-import { AgentBoard, EventFeed, PipelineStage, useFreshIds } from "@/components/live/Live";
+import { AgentBoard, DeskStrip, EventFeed, PipelineStage, useFreshIds } from "@/components/live/Live";
 import { formatInr, formatUsd } from "@/lib/utils";
 
 import { LiveBadge } from "./Live";
@@ -52,6 +53,7 @@ export function Dashboard() {
   const account = useAccount();
   const approvals = useLtOrders("pending_approval");
   const runner = useRunner();
+  const desks = useDesksStatus();
   const live = useLive(24);
   const liveEvents = live.data?.events ?? [];
   const liveJourneys = live.data?.journeys ?? [];
@@ -95,6 +97,7 @@ export function Dashboard() {
         <span className="-mt-3"><LiveBadge running={Boolean(runner.data?.running)} /></span>
         <Link to="/live" className="-mt-3 ml-auto text-xs text-muted-foreground hover:text-foreground">Open live view →</Link>
       </div>
+      <div className="mb-4"><DeskStrip desks={desks.data ?? []} events={liveEvents} /></div>
       <div className="mb-10 grid grid-cols-1 gap-4 xl:grid-cols-2">
         <AgentBoard agents={statuses.data ?? []} events={liveEvents} fresh={freshEvents} limit={4} />
         <PipelineStage journeys={liveJourneys} fresh={freshJourneys} max={6} compact />

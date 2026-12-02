@@ -71,8 +71,9 @@ def build(request: Request, hours: int, limit: int) -> dict[str, Any]:
 
     for s in _rows(request, """
         select id, desk_key, started_at, finished_at, symbols, candidates, error from scan_runs
-        where started_at >= :since and (candidates > 0 or error is not null)
-        order by started_at desc limit :n""", p):  # quiet scans show as the desks' radar, not in the feed
+        where started_at >= :since
+          and (candidates > 0 or error is not null or started_at >= now() - interval '2 hours')
+        order by started_at desc limit :n""", p):  # quiet scans only while recent, so they don't drown the rest
         events.append({
             "id": f"scan:{s['id']}", "at": s["finished_at"] or s["started_at"], "kind": "scan",
             "actor": f"desk:{s['desk_key']}", "actor_name": desk_name.get(s["desk_key"], s["desk_key"]),

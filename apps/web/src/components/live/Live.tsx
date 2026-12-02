@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import type { AgentStatus, DeskStatus, Journey, LiveEvent, Station } from "@/api/client";
-import { Countdown, statusLabel } from "@/components/trading/Presence";
+import { Countdown, statusLabel, useNow } from "@/components/trading/Presence";
 import { cn, formatInr, timeAgo } from "@/lib/utils";
 
 // ------------------------------------------------------------ vocabulary ---
@@ -177,6 +177,9 @@ export function PipelineStage({ journeys, fresh, replay, max = 8, compact = fals
   compact?: boolean;
 }) {
   const lanes = journeys.slice(0, max);
+  // Play the newest decision once when the stage first has data, so the page shows how a trade flows.
+  const intro = useRef<string | null>(null);
+  if (intro.current === null && journeys[0]) intro.current = journeys[0].id;
   const reached = (s: Station) => journeys.filter((j) => j.stations.some((x) => x.station === s)).length;
   const stoppedAt = (s: Station) => journeys.filter((j) => j.end === s && j.result !== "filled" && j.result !== "pending").length;
 
@@ -205,7 +208,7 @@ export function PipelineStage({ journeys, fresh, replay, max = 8, compact = fals
         </p>
       )}
       {lanes.map((j) => (
-        <Lane key={`${j.id}:${replay === j.id ? "replay" : "static"}`} j={j} animate={fresh.has(j.id) || replay === j.id}
+        <Lane key={`${j.id}:${replay === j.id ? "replay" : "static"}`} j={j} animate={fresh.has(j.id) || replay === j.id || intro.current === j.id}
               compact={compact} />
       ))}
     </div>
@@ -349,36 +352,86 @@ export function AgentBoard({ agents, events, fresh, limit }: {
 
 // ----------------------------------------------------------------- desks ---
 
-/** Desks with a radar sweep while their scanner runs. */
-export function DeskStrip({ desks }: { desks: DeskStatus[] }) {
+const SWEEP = "conic-gradient(from 0deg, transparent 0 75%, color-mix(in oklab, var(--status-agent-running) 60%, transparent))";
+
+function minutesOf(tf: string): number {
+  const m = /^(\d+)\s*([mhd])$/i.exec(tf.trim());
+  if (!m) return 15;
+  return Number(m[1]) * ({ m: 1, h: 60, d: 1440 }[m[2]!.toLowerCase() as "m" | "h" | "d"]);
+}
+
+/** When `value` last changed while mounted (null until it does). */
+function useChangedAt(value: string | null | undefined): number | null {
+  const first = useRef<string | null | undefined>(undefined);
+  const [at, setAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (value == null) return;
+    if (first.current === undefined) {
+      first.current = value;
+      return;
+    }
+    if (value !== first.current) {
+      first.current = value;
+      setAt(Date.now());
+    }
+  }, [value]);
+  return at;
+}
+
+function DeskCard({ d, lastScan }: { d: DeskStatus; lastScan?: LiveEvent }) {
+  const now = useNow(1000);
+  const scannedAt = useChangedAt(d.last_scan_at);
+  const justScanned = scannedAt != null && now - scannedAt < 8000;
+  const scanning = Boolean(d.doing);
+  const watching = d.in_session && !scanning;
+  const interval = minutesOf(d.timeframe) * 60_000;
+  const left = d.next_scan_at ? new Date(d.next_scan_at).getTime() - now : null;
+  const progress = d.in_session && left != null && left <= interval ? Math.min(1, Math.max(0, 1 - left / interval)) : 0;
+  return (
+    <div className={cn("relative flex items-center gap-3 overflow-hidden border border-border p-3 transition-colors",
+      (scanning || justScanned) && "border-[var(--status-agent-running)]/60 bg-[var(--status-agent-running)]/5")}>
+      <span className="relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-full border border-border">
+        {(scanning || watching) && (
+          <span className={cn("live-sweep absolute inset-0", watching && "opacity-40")}
+                style={{ background: SWEEP, animationDuration: scanning ? "1.2s" : "6s" }} />
+        )}
+        {justScanned && <span className="live-ping absolute inset-0 rounded-full border border-[var(--status-agent-running)]" />}
+        <Radar className={cn("relative size-4", scanning || justScanned ? "text-[var(--status-agent-running)]"
+          : watching ? "text-foreground" : "text-muted-foreground")} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm">{d.name}</div>
+        <div className="truncate text-[11px] text-muted-foreground">
+          {scanning ? <span className="text-[var(--status-agent-running)]">{d.doing} <Thinking /></span>
+            : justScanned ? (
+              <span className="live-slide-in text-[var(--status-agent-running)]">
+                Scanned {lastScan?.title.replace("Scanned ", "") ?? "the watchlist"} · {lastScan?.text ?? "done"}
+              </span>
+            )
+              : d.in_session ? <>{d.entries_open ? "watching" : "entries closed, managing exits"} · next scan <Countdown to={d.next_scan_at} /></>
+                : <>opens {d.session_open}</>}
+        </div>
+        <div className="truncate font-mono text-[10px] text-muted-foreground">
+          {d.scans_today} scans · {d.candidates_today} setups · {d.filled_today} filled
+          {d.last_scan_at && <> · last {timeAgo(d.last_scan_at)}</>}
+        </div>
+      </div>
+      {d.in_session && (
+        <span className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--status-agent-running)]/50 transition-[width] duration-1000 ease-linear"
+              style={{ width: `${progress * 100}%` }} aria-hidden />
+      )}
+    </div>
+  );
+}
+
+/** Desks: a slow radar while in session, a fast one while the scanner runs, a ping when a scan lands, and a bar
+ * filling up to the next scan. */
+export function DeskStrip({ desks, events = [] }: { desks: DeskStatus[]; events?: LiveEvent[] }) {
+  const lastScan = new Map<string, LiveEvent>();
+  for (const e of events) if (e.kind === "scan" && e.desk && !lastScan.has(e.desk)) lastScan.set(e.desk, e);
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {desks.filter((d) => d.enabled).map((d) => {
-        const scanning = Boolean(d.doing);
-        return (
-          <div key={d.desk_key} className={cn("flex items-center gap-3 border border-border p-3",
-            scanning && "border-[var(--status-agent-running)]/60")}>
-            <span className="relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-full border border-border">
-              {scanning && (
-                <span className="live-sweep absolute inset-0"
-                      style={{ background: "conic-gradient(from 0deg, transparent 0 75%, color-mix(in oklab, var(--status-agent-running) 60%, transparent))" }} />
-              )}
-              <Radar className={cn("relative size-4", scanning ? "text-[var(--status-agent-running)]" : "text-muted-foreground")} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm">{d.name}</div>
-              <div className="truncate text-[11px] text-muted-foreground">
-                {scanning ? <span className="text-[var(--status-agent-running)]">{d.doing} <Thinking /></span>
-                  : d.in_session ? <>next scan <Countdown to={d.next_scan_at} /></>
-                    : <>opens {d.session_open}</>}
-              </div>
-              <div className="truncate font-mono text-[10px] text-muted-foreground">
-                {d.scans_today} scans · {d.candidates_today} setups · {d.filled_today} filled
-              </div>
-            </div>
-          </div>
-        );
-      })}
+      {desks.filter((d) => d.enabled).map((d) => <DeskCard key={d.desk_key} d={d} lastScan={lastScan.get(d.desk_key)} />)}
     </div>
   );
 }
@@ -390,7 +443,7 @@ const KIND_ICON: Record<LiveEvent["kind"], React.ComponentType<{ className?: str
 };
 
 /** Everything that happens, newest first; new items slide in and agent text types itself out. */
-export function EventFeed({ events, fresh, limit = 60, hideQuietScans = true }: {
+export function EventFeed({ events, fresh, limit = 60, hideQuietScans = false }: {
   events: LiveEvent[];
   fresh: Set<string>;
   limit?: number;

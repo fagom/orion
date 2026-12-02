@@ -72,7 +72,7 @@ export function LivePage() {
       <div className="mb-6"><LiveCounts journeys={journeys} events={events} /></div>
 
       <SectionTitle>Desks</SectionTitle>
-      <div className="mb-8"><DeskStrip desks={desks.data ?? []} /></div>
+      <div className="mb-8"><DeskStrip desks={desks.data ?? []} events={events} /></div>
 
       <SectionTitle>Decision pipeline</SectionTitle>
       <div className="mb-8">

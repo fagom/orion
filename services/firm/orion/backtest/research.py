@@ -14,9 +14,10 @@ from __future__ import annotations
 import argparse
 import itertools
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from orion.backtest.replay import load_recorded_futures, recorded_options_market, run_session
+from orion.data.candles import IST, CandleStore, parse_history
 from orion.config.snapshot import Snapshot
 from orion.firm.market import ReplayMarket
 
@@ -143,6 +144,44 @@ def apply(snap: Snapshot, desk_key: str, v: Variant) -> Snapshot:
     return replace(snap, desks={**snap.desks, desk_key: desk}, setups=setups, scoring=scoring)
 
 
+EQUITY_INTERVALS = ("1m", "5m", "1h")
+
+
+def prefetch_equity(engine, snap: Snapshot, desk_key: str, first: date, last: date, warmup: int, client=None,
+                    chunk_days: int = 10, progress=print) -> None:
+    """Stocks are not recorded every evening like derivatives; pull their history from OpenAlgo once and
+    keep it in the candle store, so the stock desk can be researched like the others."""
+    from orion.data.openalgo_client import OpenAlgoReadClient
+    client = client or OpenAlgoReadClient()
+    desk = snap.desks[desk_key]
+    store = CandleStore(engine)
+    for sym in desk.watchlist:
+        for iv in EQUITY_INTERVALS:
+            d = first - timedelta(days=warmup)
+            while d <= last:
+                e = min(d + timedelta(days=chunk_days), last + timedelta(days=1))
+                try:
+                    store.upsert(sym, desk.exchange, iv, parse_history(client.history(sym, desk.exchange, iv,
+                                                                                      d.isoformat(), e.isoformat())))
+                except Exception as exc:  # noqa: BLE001 - a gap in one symbol should not stop the run
+                    progress(f"  ! {sym} {iv} {d}: {exc}")
+                d = e
+        progress(f"  fetched {sym}")
+
+
+def load_equity_bars(engine, snap: Snapshot, desk_key: str, day: date, warmup: int):
+    desk = snap.desks[desk_key]
+    store = CandleStore(engine)
+    anchor = desk.session_open or snap.firm.market_open
+    start = datetime.combine(day - timedelta(days=warmup), time(0, 0), IST)
+    end = datetime.combine(day + timedelta(days=1), time(0, 0), IST)
+    bars = {}
+    for sym in desk.watchlist:
+        for iv in {desk.timeframe, desk.htf_timeframe, "1m"}:
+            bars[(sym, iv)] = store.load_or_resample(sym, desk.exchange, iv, start, end, session_open=anchor)
+    return bars, None
+
+
 def evaluate(engine, snap: Snapshot, desk_key: str, variants: list[Variant], sessions: list[date],
              warmup: int, progress=print) -> dict[str, list[tuple[date, list[dict]]]]:
     """variant name -> [(session, trades)]. Bars are loaded once per session and timeframe."""
@@ -156,6 +195,8 @@ def evaluate(engine, snap: Snapshot, desk_key: str, variants: list[Variant], ses
                 if vsnap.desks[desk_key].instrument == "options":
                     m, _ = recorded_options_market(engine, vsnap, desk_key, day, warmup)
                     cache[key] = (m._bars, None)
+                elif vsnap.desks[desk_key].instrument == "equity":
+                    cache[key] = load_equity_bars(engine, vsnap, desk_key, day, warmup)
                 else:
                     cache[key] = load_recorded_futures(engine, vsnap, desk_key, day, warmup)
             bars, expiries = cache[key]
@@ -218,7 +259,10 @@ def main() -> None:
     variants = default_grid(split_arg(args.timeframes), split_arg(args.setups), split_arg(args.windows),
                             split_arg(args.exits))
     print(f"{len(variants)} variants × {len(days)} weekdays; train < {split} ≤ test")
-    results = evaluate(engine, snap, args.desk, variants, days, warmup=max(10, snap.routines.history_days * 4))
+    warmup = max(10, snap.routines.history_days * 4)
+    if snap.desks[args.desk].instrument == "equity":
+        prefetch_equity(engine, snap, args.desk, days[0], days[-1], warmup)
+    results = evaluate(engine, snap, args.desk, variants, days, warmup=warmup)
     print(table(variants, results, split))
 
 

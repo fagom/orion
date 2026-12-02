@@ -117,3 +117,20 @@ def test_recording_due_catches_up_after_a_missed_evening():
     sat = datetime(2026, 12, 5, 12, 0, tzinfo=IST)
     fri = datetime(2026, 12, 4, 23, 58, tzinfo=IST)
     assert not recording_due(sat, "23:58", fri)                                # weekends have no slot
+
+
+def test_account_is_watched_through_exchange_hours_not_desk_hours():
+    from datetime import date as _date
+
+    from orion.risk.guard import account_watch_due
+    cfg = AccountGuardConfig()
+    every_day = lambda d, ex: True  # noqa: E731
+    at = lambda h, m: datetime(2026, 12, 2, h, m, tzinfo=IST)  # noqa: E731
+    assert account_watch_due(cfg, at(16, 10), every_day)      # between NSE close and the MCX desk
+    assert account_watch_due(cfg, at(22, 45), every_day)      # MCX evening
+    assert not account_watch_due(cfg, at(8, 30), every_day)
+    assert not account_watch_due(cfg, at(23, 45), every_day)
+    mcx_only = lambda d, ex: ex == "MCX"  # noqa: E731 - NSE holiday, MCX evening session open
+    assert account_watch_due(cfg, at(18, 0), mcx_only)
+    assert not account_watch_due(cfg, at(18, 0), lambda d, ex: False)
+    assert _date  # noqa: B018

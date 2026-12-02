@@ -140,3 +140,11 @@ class AccountGuard:
                 {"d": now.date(), "a": r.available_cash, "c": r.collateral, "u": r.utilised, "b": r.broker_day_pnl,
                  "p": round(r.paper_day_pnl, 2), "e": r.broker_error},
             )
+
+
+def account_watch_due(cfg: AccountGuardConfig, now: datetime, is_trading_day) -> bool:
+    """Read the real account now? Exchange hours, not Orion's desk hours: the account trades all day."""
+    h1, m1 = (int(x) for x in cfg.watch_from.split(":"))
+    h2, m2 = (int(x) for x in cfg.watch_until.split(":"))
+    t = (now.hour, now.minute)
+    return (h1, m1) <= t <= (h2, m2) and (is_trading_day(now.date(), "NSE") or is_trading_day(now.date(), "MCX"))

@@ -36,7 +36,7 @@ from orion.firm.market import OpenAlgoMarket
 from orion.firm.review import Reviewer
 from orion.llm.gateway import AnthropicAdapter, Gateway
 from orion.longterm.desk import LongTermDesk, rebalance_due
-from orion.risk.guard import AccountGuard
+from orion.risk.guard import AccountGuard, account_watch_due
 from orion.settings import get_settings
 
 log = logging.getLogger("orion.runner")
@@ -227,11 +227,12 @@ class FirmRunner:
                          f" ({res.skipped_reason})" if res.skipped_reason else "")
 
         has_open = bool(self.ledger.open_positions())
-        if not live and not has_open:
-            return 30.0
 
-        # 3. account guard: the day's hard stop
-        if guard_cfg.enabled and (now - self._last_guard).total_seconds() >= guard_cfg.check_every_s:
+        # 3. account guard: the day's hard stop. Runs through exchange hours (MCX into the evening), not just
+        #    while a desk is in session, so the real account's P&L stays current.
+        watching = account_watch_due(guard_cfg, now, self.holidays.is_trading_day)
+        if guard_cfg.enabled and (live or has_open or watching) \
+                and (now - self._last_guard).total_seconds() >= guard_cfg.check_every_s:
             self._last_guard = now
             res = self.guard.check(guard_cfg, now, flatten=lambda: self.firm.flatten(snap, now),
                                    paper_capital=paper_capital(snap))
@@ -239,6 +240,9 @@ class FirmRunner:
             if res.halted:
                 log.warning("TRADING HALTED for %s: %s (closed %d paper positions)", now.date(), res.reason,
                             res.flattened)
+
+        if not live and not has_open:
+            return min(30.0, guard_cfg.check_every_s) if watching else 30.0
 
         # 4. positions: stops, targets, square-off
         if has_open and (now - self._last_check).total_seconds() >= snap.routines.quote_poll_s:

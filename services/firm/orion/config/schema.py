@@ -489,6 +489,12 @@ class AccountGuardConfig(ConfigModel):
 
     enabled: bool = param(True, label="Account guard", section="Guard", widget="toggle", risk="decrease")
     check_every_s: int = param(30, label="Check every", section="Guard", unit="s", ge=5, le=600)
+    watch_from: str = param(
+        "09:00", label="Watch the account from", help="The account is read on every trading day (NSE or MCX) between "
+        "these times, whether or not an Orion desk is in session, so manual trades (e.g. MCX in the evening) count.",
+        section="Guard", widget="time",
+    )
+    watch_until: str = param("23:30", label="…until", section="Guard", widget="time")
     broker_loss_limit_inr: float = param(
         20_000, label="Account loss limit", help="Halt the day when the real account's day P&L (broker M2M) reaches "
         "this loss.", section="Real account", unit="₹", ge=0, le=100_000_000, step=1000, risk="increase",

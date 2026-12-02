@@ -28,7 +28,7 @@ from orion.paper.charges import round_trip
 from orion.config.schema import REVERSION_SETUPS
 from orion.quant.context import day_change_pct, index_state, rs_allowed, trend_allowed
 from orion.quant.regime import htf_alignment, read_regime, regime_fit, reversion_fit
-from orion.quant.scoring import score, size
+from orion.quant.scoring import score, size, too_small_reason
 from orion.quant.setups import Candidate, detect
 from dataclasses import replace as dc_replace
 from orion.risk.gate import ProposedTrade, evaluate
@@ -236,8 +236,6 @@ class IntradayEngine:
         capital = snap.desk_capital(desk_key)
         qty = size(snap.risk, capital, cand.entry, cand.stop, multiplier=tradable.multiplier,
                    instrument=tradable.instrument)
-        if qty < 1:
-            return None
         desk = snap.desks[desk_key]
         agent_keys = [k for k in (desk.analyst_agent,) if k]
         recent_bars = regime.pop("recent_bars")
@@ -253,6 +251,16 @@ class IntradayEngine:
         decision_id = self.ledger.insert_decision(rec)
         if decision_id is None:
             return None  # this setup already fired for this contract today
+        if qty < 1:  # recorded (not dropped) so the desk's signals stay visible
+            reason = too_small_reason(snap.risk, capital, cand.entry, cand.stop, tradable.multiplier,
+                                      tradable.instrument)
+            self.ledger.update_decision(
+                decision_id, status="blocked", final_qty=0,
+                review={"approved": False, "mode": "deterministic", "multiplier": 0.0, "steps": [{
+                    "agent_key": None, "purpose": "sizing", "outcome": "reject", "multiplier": 0.0,
+                    "note": f"Agents not consulted: {reason}", "run_id": None}]},
+                gate={"action": "block", "qty": 0, "reasons": [reason], "checks": {"position_size": False}})
+            return decision_id
 
         groups = group_of(snap)
         book = self.ledger.book_state(now.date(), capital, desk_key, groups)

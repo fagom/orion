@@ -148,3 +148,24 @@ def test_push_is_encrypted_and_signed_for_the_device(clean_engine):
     claims = jwt.decode(token, options={"verify_signature": False})
     assert claims["sub"] == "https://example.com" and claims["aud"] == f"http://127.0.0.1:{srv.server_port}"
     assert p.devices()[0]["last_sent_at"] is not None
+
+
+def test_too_small_trades_are_recorded_as_blocked():
+    """A signal that sizes to zero is a visible blocked decision, not silently dropped."""
+    from orion.firm.intraday import IntradayEngine
+    from orion.firm.ledger import MemoryLedger
+    from orion.firm.market import ReplayMarket
+
+    from .helpers import at, snapshot
+    from .test_replay import DESK, LOOSE, session_bars
+
+    snap = snapshot(desk=DESK.model_copy(update={"capital_inr": 10.0}), scoring=LOOSE)
+    ledger = MemoryLedger()
+    engine = IntradayEngine(ledger, ReplayMarket({("TEST", "5m"): session_bars()}, "5m"))
+    t = at(9, 20)
+    while t < at(15, 15):
+        engine.scan(snap, "test-desk", t)
+        t = t.__class__.fromtimestamp(t.timestamp() + 300, t.tzinfo)
+    d = next(iter(ledger.decisions.values()))
+    assert d["status"] == "blocked" and d["final_qty"] == 0 and not ledger.positions
+    assert d["gate"]["reasons"][0].startswith("Too small: 1 share")

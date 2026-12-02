@@ -41,3 +41,19 @@ def size(risk: RiskConfig, capital: float, entry: float, stop: float, *, multipl
         return max(0, min(by_risk, by_premium, risk.options_max_lots))
     by_notional = math.floor(capital * risk.max_symbol_exposure_pct / 100 / unit_notional)
     return max(0, min(by_risk, by_notional))
+
+
+def too_small_reason(risk: RiskConfig, capital: float, entry: float, stop: float, multiplier: float = 1.0,
+                     instrument: str = "equity") -> str:
+    """Why `size` returned 0, in words (for the decision record)."""
+    unit = "lot" if instrument in ("futures", "options") else "share"
+    per_unit = abs(entry - stop) * multiplier
+    budget = capital * risk.risk_per_trade_pct / 100
+    if per_unit > budget:
+        return (f"Too small: 1 {unit} risks ₹{per_unit:,.0f} to the stop, above the ₹{budget:,.0f} risk budget "
+                f"({risk.risk_per_trade_pct:g}% of ₹{capital:,.0f} desk capital)")
+    notional = entry * multiplier
+    cap_pct = {"futures": risk.futures_max_notional_pct, "options": risk.options_max_premium_pct}.get(
+        instrument, risk.max_symbol_exposure_pct)
+    return (f"Too small: 1 {unit} is ₹{notional:,.0f} notional, above the {cap_pct:g}% of desk capital "
+            f"(₹{capital * cap_pct / 100:,.0f}) allowed")

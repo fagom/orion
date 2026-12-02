@@ -1607,3 +1607,60 @@ html:has(.paperclip-app-shell[data-keyboard-open="true"] [data-classic-task-shel
     padding-inline-end: 0;
   }
 }
+
+/* ------------------------------------------------------------- live view --- */
+/* Plain CSS animations for /live and the dashboard's live strip. Everything is off under reduced motion. */
+@keyframes live-ring {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--status-agent-running) 55%, transparent); }
+  70% { box-shadow: 0 0 0 10px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes live-slide-in {
+  from { opacity: 0; transform: translateY(-8px); background: color-mix(in oklab, var(--status-agent-running) 14%, transparent); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes live-pop {
+  0% { transform: scale(0); opacity: 0; }
+  70% { transform: scale(1.35); opacity: 1; }
+  100% { transform: scale(1); }
+}
+@keyframes live-track {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes live-comet {
+  from { left: 0; opacity: 1; }
+  to { left: var(--comet-to, 100%); opacity: 1; }
+}
+@keyframes live-sweep {
+  to { transform: rotate(360deg); }
+}
+@keyframes live-dot {
+  0%, 80%, 100% { opacity: 0.2; }
+  40% { opacity: 1; }
+}
+@keyframes live-caret {
+  50% { opacity: 0; }
+}
+@keyframes live-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-2px); }
+  75% { transform: translateX(2px); }
+}
+
+.live-ring { animation: live-ring 1.6s ease-out infinite; }
+.live-slide-in { animation: live-slide-in 0.6s ease-out both; }
+.live-pop { animation: live-pop 0.35s ease-out both; }
+.live-track { transform-origin: left; animation: live-track var(--track-ms, 1600ms) ease-in-out both; }
+.live-comet { animation: live-comet var(--track-ms, 1600ms) ease-in-out both; }
+.live-sweep { animation: live-sweep 2.4s linear infinite; }
+.live-thinking span { animation: live-dot 1.2s infinite; }
+.live-thinking span:nth-child(2) { animation-delay: 0.2s; }
+.live-thinking span:nth-child(3) { animation-delay: 0.4s; }
+.live-caret::after { content: "▍"; margin-left: 1px; animation: live-caret 0.9s step-end infinite; }
+.live-shake { animation: live-shake 0.25s ease-in-out 2; }
+
+@media (prefers-reduced-motion: reduce) {
+  .live-ring, .live-slide-in, .live-pop, .live-track, .live-comet, .live-sweep, .live-thinking span,
+  .live-caret::after, .live-shake { animation: none !important; }
+}

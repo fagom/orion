@@ -13,6 +13,7 @@ import { ConfigEntityPage, ConfigIndexPage, ConfigKindPage } from "@/pages/Confi
 import { Dashboard } from "@/pages/Dashboard";
 import { DeskDetailPage, DesksPage } from "@/pages/Desks";
 import { JournalPage } from "@/pages/Journal";
+import { LivePage } from "@/pages/Live";
 import { OrgPage } from "@/pages/Org";
 import { PortfolioPage } from "@/pages/Portfolio";
 import { InboxPage } from "@/pages/Inbox";
@@ -43,6 +44,7 @@ const router = createBrowserRouter([
     children: [
       { path: "/", element: <Dashboard /> },
       { path: "/inbox", element: <InboxPage /> },
+      { path: "/live", element: <LivePage /> },
       { path: "/floor", element: <FloorPage /> },
       { path: "/decisions", element: <DecisionsPage /> },
       { path: "/decisions/:id", element: <DecisionDetailPage /> },

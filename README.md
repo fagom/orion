@@ -289,6 +289,7 @@ cd services/firm && uv run python -c "import json; from orion.config.schema impo
 |---|---|
 | **Dashboard** | Agents on duty, account and paper P&L, LLM spend, 14-day charts, recent decisions and activity |
 | **Inbox** | Long-term orders waiting for approval; trading halts |
+| **Live** | Animated view of everything the firm does: desks scanning, decisions travelling scanner → strategist → analyst → CIO → risk gate → fill and stopping where rejected, agents thinking and writing, a live feed |
 | **Floor** | Live firm: desk status and next scan, open positions, today's decisions, "Scan now" |
 | **Decisions** | Every proposal with its full timeline: scanner, agents, risk gate, fill, partials, exit |
 | **Positions** | Open and closed paper positions with exit reasons |

@@ -1,0 +1,71 @@
+"""The live view: a real engine session (database ledger, scripted agents) shows up in /api/live as one ordered
+stream (scan, proposal, strategist, analyst, gate, fill) and as a journey through the stations."""
+
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from orion.api.app import create_app
+from orion.api.live import journey
+from orion.firm.intraday import IntradayEngine
+from orion.firm.ledger import DbLedger
+from orion.firm.market import ReplayMarket
+from orion.firm.review import Reviewer
+from orion.llm.gateway import FakeAdapter, Gateway
+
+from .helpers import at, snapshot
+from .test_option_strategist import OPT_EXP, FakeChains, FakeExpiries, chain, desk_for_test, strategist_says
+from .test_options import option_bars, scaled
+from .test_quant import orb_session
+
+pytestmark = pytest.mark.db
+
+
+def test_journey_maps_steps_to_stations_and_ends_where_it_stopped():
+    base = {"id": "d1", "created_at": "2026-12-02T19:45:00+05:30", "desk_key": "mcx-options", "symbol": "X",
+            "side": "BUY", "setup": "ema_pullback", "score": 66.6, "features": {"index_side": "SELL"}}
+    vetoed = journey({**base, "status": "vetoed", "review": {"steps": [
+        {"purpose": "strike_selection", "outcome": "approve", "agent_key": "options-strategist"},
+        {"purpose": "review", "outcome": "reject", "agent_key": "commodities-analyst", "note": "weak trend"}]}})
+    assert [s["station"] for s in vetoed["stations"]] == ["scanner", "strategist", "analyst"]
+    assert vetoed["result"] == "vetoed" and vetoed["end"] == "analyst" and vetoed["side"] == "SELL"
+    blocked = journey({**base, "status": "blocked", "review": {"steps": [{"purpose": "sizing", "outcome": "reject"}]},
+                       "gate": {"action": "block", "reasons": ["Too small"]}})
+    assert blocked["end"] == "gate" and blocked["result"] == "blocked"
+    filled = journey({**base, "status": "filled", "final_qty": 1, "entry": 311.45,
+                      "review": {"steps": [{"purpose": "review", "outcome": "approve"}]},
+                      "gate": {"action": "allow", "reasons": []}})
+    assert [s["station"] for s in filled["stations"]] == ["scanner", "analyst", "gate", "fill"]
+
+
+def test_live_feed_streams_a_real_session(clean_engine):
+    exp = OPT_EXP.strftime("%d%b%y").upper()
+    snap = snapshot(desk=desk_for_test(), scoring={"score_threshold": 50, "strict_threshold": 50, "cio_grey_zone": 0})
+    bars = {("CRUDEOIL18DEC26FUT", "5m"): scaled(orb_session())}
+    for root in ("CRUDEOIL", "CRUDEOILM"):
+        for i, k in enumerate(range(4800, 5201, 50)):
+            bars[(f"{root}{exp}{k}CE", "5m")] = option_bars(max(5.0, 120 - (i - 4) * 40), jump_at=None, jump=0)
+    ledger = DbLedger(clean_engine, mode="live")
+    pick = {"action": "buy", "symbol": f"CRUDEOILM{exp}5000CE", "confidence": 0.7, "reasons": ["mini ATM, liquid"]}
+    reviewer = Reviewer(Gateway({"anthropic": FakeAdapter(strategist_says(pick))}), ledger)
+    engine = IntradayEngine(ledger, ReplayMarket(bars, "5m"), reviewer, FakeExpiries(), None,
+                            chains=FakeChains({"CRUDEOIL": chain("CRUDEOIL"), "CRUDEOILM": chain("CRUDEOILM")}))
+    t = at(9, 20)
+    while t <= at(10, 0):
+        engine.monitor(snap, t)
+        engine.scan(snap, "test-desk", t)
+        t += timedelta(minutes=5)
+
+    with TestClient(create_app(clean_engine, run_firm=False, auth=None)) as c:
+        body = c.get("/api/live", params={"hours": 168}).json()
+    kinds = {e["kind"] for e in body["events"]}
+    assert {"scan", "proposal", "agent", "gate", "fill"} <= kinds
+    ats = [e["at"] for e in body["events"]]
+    assert ats == sorted(ats, reverse=True)
+    strat = next(e for e in body["events"] if e["kind"] == "agent" and e["purpose"] == "strike_selection")
+    assert strat["outcome"] == "buy" and strat["text"] == "mini ATM, liquid" and strat["decision_id"]
+    (j,) = body["journeys"]
+    assert j["result"] == "filled" and [s["station"] for s in j["stations"]] == [
+        "scanner", "strategist", "analyst", "gate", "fill"]
+    assert body["stations"][0] == "scanner"

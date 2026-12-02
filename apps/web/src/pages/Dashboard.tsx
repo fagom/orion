@@ -1,26 +1,26 @@
-import { Bot, CircleDollarSign, ExternalLink, Landmark, ShieldCheck, Wallet } from "lucide-react";
+import { Bot, CircleDollarSign, Landmark, ShieldCheck, Wallet } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import {
   type AgentData,
   useAccount,
-  useActivity,
   useAgentsStatus,
   useConfigList,
   useCosts,
   useDailyCharts,
   useDecisions,
   useFirmStatus,
+  useLive,
   useLtOrders,
+  useRunner,
 } from "@/api/client";
 import { BarChart, lastNDays } from "@/components/charts/BarChart";
 import { EmptyState, Page, SectionTitle } from "@/components/layout/Layout";
 import { DecisionTable, Pnl } from "@/components/trading/bits";
-import { AgentDot, Countdown, statusLabel } from "@/components/trading/Presence";
+import { AgentBoard, EventFeed, PipelineStage, useFreshIds } from "@/components/live/Live";
 import { formatInr, formatUsd } from "@/lib/utils";
 
-import { ActivityList } from "./Activity";
-import { AgentAvatar } from "./Agents";
+import { LiveBadge } from "./Live";
 
 function KpiTile({
   value,
@@ -51,7 +51,12 @@ export function Dashboard() {
   const status = useFirmStatus();
   const account = useAccount();
   const approvals = useLtOrders("pending_approval");
-  const activity = useActivity({ limit: 10 });
+  const runner = useRunner();
+  const live = useLive(24);
+  const liveEvents = live.data?.events ?? [];
+  const liveJourneys = live.data?.journeys ?? [];
+  const freshEvents = useFreshIds(liveEvents.map((e) => e.id));
+  const freshJourneys = useFreshIds(liveJourneys.map((j) => j.id));
   const decisions = useDecisions();
   const charts = useDailyCharts(14);
   const costs = useCosts();
@@ -85,41 +90,14 @@ export function Dashboard() {
 
   return (
     <Page title="Dashboard">
-      <SectionTitle>Agents</SectionTitle>
-      <div className="mb-10 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {(statuses.data ?? []).slice(0, 4).map((a) => (
-          <div key={a.key} className="flex min-h-48 flex-col border border-border">
-            <div className="flex items-center gap-2 p-3">
-              <AgentDot status={a.status} />
-              <AgentAvatar name={a.name} size="sm" />
-              <span className="text-sm">{a.name}</span>
-              <Link to={`/agents/${a.key}`} className="ml-auto text-muted-foreground hover:text-foreground" aria-label="Open">
-                <ExternalLink className="size-3.5" />
-              </Link>
-            </div>
-            <p className="px-3 text-xs text-muted-foreground">
-              {statusLabel(a.status)}
-              {a.next && a.status !== "working" && (
-                <> · next {a.next.includes("T") ? <Countdown to={a.next} /> : a.next}</>
-              )}
-            </p>
-            <div className="m-3 border border-border px-3 py-2 text-sm">
-              {a.doing ? (
-                <span className="text-[var(--status-agent-running)]">{a.doing.doing}…</span>
-              ) : a.last_run?.symbol && a.last_run.decision_id ? (
-                <Link to={`/decisions/${a.last_run.decision_id}`} className="hover:underline">
-                  Last: {a.last_run.purpose} · {a.last_run.symbol} · {a.last_run.action ?? a.last_run.status}
-                </Link>
-              ) : (
-                <span className="text-muted-foreground">{a.note}</span>
-              )}
-            </div>
-            <div className="mt-auto flex justify-between border-t border-border px-3 py-2 font-mono text-xs text-muted-foreground">
-              <span>{a.runs_today} runs today</span>
-              <span>{formatUsd(a.cost_today)}</span>
-            </div>
-          </div>
-        ))}
+      <div className="mb-3 flex items-center gap-3">
+        <SectionTitle>Live</SectionTitle>
+        <span className="-mt-3"><LiveBadge running={Boolean(runner.data?.running)} /></span>
+        <Link to="/live" className="-mt-3 ml-auto text-xs text-muted-foreground hover:text-foreground">Open live view →</Link>
+      </div>
+      <div className="mb-10 grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <AgentBoard agents={statuses.data ?? []} events={liveEvents} fresh={freshEvents} limit={4} />
+        <PipelineStage journeys={liveJourneys} fresh={freshJourneys} max={6} compact />
       </div>
 
       <div className="mb-10 grid grid-cols-2 divide-x divide-border border-y border-border xl:grid-cols-5">
@@ -207,8 +185,8 @@ export function Dashboard() {
           )}
         </div>
         <div>
-          <SectionTitle>Recent activity</SectionTitle>
-          <ActivityList items={activity.data ?? []} />
+          <SectionTitle>Live feed</SectionTitle>
+          <EventFeed events={liveEvents} fresh={freshEvents} limit={12} />
         </div>
       </div>
     </Page>

@@ -772,3 +772,53 @@ export function usePushAction() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["push-devices"] }),
   });
 }
+
+// ------------------------------------------------------------------- live ---
+
+export type LiveEventKind = "scan" | "proposal" | "agent" | "gate" | "fill" | "exit";
+
+export type LiveEvent = {
+  id: string;
+  at: string;
+  kind: LiveEventKind;
+  actor: string;
+  actor_name: string;
+  desk?: string | null;
+  decision_id?: string | null;
+  symbol?: string | null;
+  purpose?: string;
+  outcome: string;
+  title: string;
+  text?: string | null;
+  items?: string[];
+  risks?: string[];
+  value?: number;
+  meta?: { model?: string; latency_ms?: number; cost_usd?: number; confidence?: number | null };
+};
+
+export type Station = "scanner" | "strategist" | "analyst" | "cio" | "gate" | "fill";
+
+export type Journey = {
+  id: string;
+  at: string;
+  desk: string;
+  symbol: string;
+  underlying?: string | null;
+  side: string;
+  setup: string;
+  instrument?: string | null;
+  status: string;
+  result: "filled" | "vetoed" | "blocked" | "pending" | "error" | "expired";
+  stations: { station: Station; outcome?: string | null; note?: string | null; agent_key?: string | null }[];
+  end: Station;
+};
+
+export type LiveData = { now: string; events: LiveEvent[]; journeys: Journey[]; stations: Station[] };
+
+export function useLive(hours = 24) {
+  return useQuery({
+    queryKey: ["live", hours],
+    queryFn: () => request<LiveData>(`/live?hours=${hours}`),
+    refetchInterval: 3_000,
+  });
+}

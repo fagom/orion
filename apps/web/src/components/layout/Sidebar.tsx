@@ -9,6 +9,7 @@ import {
   ChartCandlestick,
   CircleDollarSign,
   Gauge,
+  RadioTower,
   Inbox,
   LayoutDashboard,
   Layers,
@@ -33,6 +34,7 @@ import { cn, initials } from "@/lib/utils";
 type Item = { to: string; label: string; icon: ComponentType<{ className?: string }>; end?: boolean; badge?: number };
 
 const TRADING: Item[] = [
+  { to: "/live", label: "Live", icon: RadioTower },
   { to: "/floor", label: "Floor", icon: Gauge },
   { to: "/decisions", label: "Decisions", icon: ListChecks },
   { to: "/positions", label: "Positions", icon: ChartCandlestick },

@@ -13,6 +13,8 @@ and the org-chart idea come from [Paperclip](https://github.com/paperclipai/pape
 
 ![Floor](docs/screenshots/floor.png)
 
+**Documentation:** https://fagom.github.io/orion/
+
 > **Not investment advice.** Orion is a research and paper-trading tool. Its results are simulations with
 > modelled fills and charges, and small samples. Nothing here is a recommendation to trade.
 
@@ -201,7 +203,7 @@ research as more sessions are recorded.
 ## Risk controls
 
 **Risk gate** (`risk/`), checked on every proposal: kill switch, trading window, daily loss limit, max trades,
-max open positions, cooldown after a loss, duplicate positions, risk per trade, notional cap, symbol and sector
+max open positions, a cooldown between entries, duplicate positions, risk per trade, notional cap, symbol and sector
 exposure, and the day halt. The gate can shrink a trade to fit or block it. Its checks show as chips on the
 decision page.
 

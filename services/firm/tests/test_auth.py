@@ -189,3 +189,19 @@ def test_local_auth_rejects_forged_and_wrong_type_tokens(clean_engine):
         assert c.get("/api/decisions").status_code == 401
     with pytest.raises(ValueError):
         LocalAuth(clean_engine, "short")
+
+
+def test_status_renews_the_session_after_the_access_cookie_expires(clean_engine):
+    """Opening the app after an idle hour: the browser has dropped the 1-hour access cookie but still holds
+    the 30-day refresh cookie. The status check must sign back in silently, not show the sign-in screen."""
+    with TestClient(create_app(clean_engine, run_firm=False, auth=LocalAuth(clean_engine, SECRET))) as c:
+        c.post("/api/auth/setup", json={"username": "board", "email": "me@x.io", "password": GOOD})
+        rt = c.cookies.get("orion_rt")
+        c.cookies.clear()
+        c.cookies.set("orion_rt", rt)
+        r = c.get("/api/auth/status")
+        assert r.json()["user"]["username"] == "board" and "orion_at" in r.cookies
+        assert c.get("/api/decisions").status_code == 200
+        c.cookies.clear()
+        c.cookies.set("orion_rt", "garbage")
+        assert c.get("/api/auth/status").json()["user"] is None

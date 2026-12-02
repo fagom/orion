@@ -314,7 +314,19 @@ def auth_router() -> APIRouter:
         if auth is None:
             return {"enabled": False, "needs_setup": False, "user": None}
         user = getattr(request.state, "user", None) or _user_from_cookies(request)
-        return {"enabled": True, "needs_setup": not _users(request), "user": user}
+        refreshed: Session | None = None
+        if user is None and request.cookies.get(REFRESH_COOKIE):
+            # The 1-hour access cookie is gone but the 30-day refresh token may still be good: renew the
+            # session here, or every app open after an idle hour would land on the sign-in screen.
+            try:
+                refreshed = auth.refresh(request.cookies[REFRESH_COOKIE])
+                user = _known_user(request, refreshed.user_id)
+            except (AuthError, httpx.HTTPError):
+                user = None
+        resp = JSONResponse({"enabled": True, "needs_setup": not _users(request), "user": user})
+        if refreshed is not None and user is not None:
+            set_session_cookies(resp, request, refreshed)
+        return resp
 
     @r.post("/setup")
     def setup(body: SetupBody, request: Request):

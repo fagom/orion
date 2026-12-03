@@ -284,6 +284,10 @@ export type Position = {
   qty: number;
   entry_price: number;
   stop: number;
+  /** The stop the trade opened with (1R); `stop` moves to breakeven and then trails. */
+  initial_stop: number | null;
+  /** Best price reached since entry (highest for a buy, lowest for a sell). */
+  best_price: number | null;
   target: number;
   opened_at: string;
   closed_at: string | null;

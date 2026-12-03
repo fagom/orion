@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 
-import type { DecisionRow, DecisionStatus, Position } from "@/api/client";
+import { type DecisionRow, type DecisionStatus, type Position, useConfigList } from "@/api/client";
 import { cn, whenShort } from "@/lib/utils";
 
 const STATUS: Record<string, { label: string; token: string }> = {
@@ -146,7 +146,35 @@ export function DecisionTable({ rows, compact = false }: { rows: DecisionRow[]; 
   );
 }
 
+type ExitCfg = { breakeven_at_r?: number | null; trail_start_r?: number | null; trail_r?: number | null };
+
+/** Where an open position's stop stands (initial, breakeven or trailing), how far the trade has run in R,
+ * and the price that will move the stop next. */
+export function stopPlan(p: Position, desk: ExitCfg | undefined): { state: string; detail: string } | null {
+  if (p.exit_price != null) return null;
+  const init = p.initial_stop ?? p.stop;
+  const risk = Math.abs(p.entry_price - init);
+  if (!risk) return null;
+  const dir = p.side === "BUY" ? 1 : -1;
+  const best = p.best_price ?? p.entry_price;
+  const mfe = (dir * (best - p.entry_price)) / risk;
+  const at = (r: number) => price(p.entry_price + dir * r * risk);
+  const ran = `best ${mfe >= 0 ? "+" : ""}${mfe.toFixed(2)}R`;
+  const moved = dir * (p.stop - init) > 1e-6;
+  const atEntry = Math.abs(p.stop - p.entry_price) < 1e-6;
+  const state = !moved ? "initial" : atEntry ? "breakeven" : "trailing";
+  const be = desk?.breakeven_at_r, ts = desk?.trail_start_r, tr = desk?.trail_r;
+  const next: string[] = [];
+  if (state === "initial" && be) next.push(`breakeven at ${at(be)} (${be}R)`);
+  if (state !== "trailing" && ts) next.push(`trails ${tr ?? 1}R behind best from ${at(ts)} (${ts}R)`);
+  if (state === "trailing" && tr) next.push(`${tr}R behind best ${price(best)}`);
+  if (!be && !ts) next.push("no trailing set on this desk");
+  return { state, detail: [ran, ...next].join(" · ") };
+}
+
 export function PositionTable({ rows }: { rows: Position[] }) {
+  const desks = useConfigList<ExitCfg>("desk");
+  const deskOf = (p: Position) => desks.data?.find((d) => d.key === p.desk_key)?.data;
   const pnlOf = (p: Position) => {
     const last = p.exit_price ?? p.last_price ?? p.entry_price;
     return p.net_pnl ?? (p.side === "BUY" ? 1 : -1) * (last - p.entry_price) * p.qty * (p.multiplier ?? 1);
@@ -165,6 +193,7 @@ export function PositionTable({ rows }: { rows: Position[] }) {
             {new Date(p.opened_at).toLocaleTimeString("en-IN", { hour12: false, hour: "2-digit", minute: "2-digit" })}
             {" · "}{price(p.entry_price)} → {price(p.exit_price ?? p.last_price ?? p.entry_price)}
             {" · "}SL {price(p.stop)} · T {price(p.target)}
+            {(() => { const sp = stopPlan(p, deskOf(p)); return sp && <span className="block">SL {sp.state} · {sp.detail}</span>; })()}
           </>}
           status={p.exit_reason ?? "open"}
           pnl={pnlOf(p)}
@@ -210,7 +239,20 @@ export function PositionTable({ rows }: { rows: Position[] }) {
               </td>
               <td className="text-right font-mono">{qtyLabel(p.qty, p.instrument)}</td>
               <td className="text-right font-mono">{price(p.entry_price)}</td>
-              <td className="text-right font-mono text-muted-foreground">{price(p.stop)}</td>
+              <td className="text-right font-mono text-muted-foreground">
+                {price(p.stop)}
+                {(() => {
+                  const sp = stopPlan(p, deskOf(p));
+                  return sp && (
+                    <span className="block text-[10px] whitespace-nowrap" title={sp.detail}>
+                      <span className={cn(sp.state === "trailing" ? "text-pnl-up" : sp.state === "breakeven" && "text-foreground")}>
+                        {sp.state}
+                      </span>{" · "}{sp.detail.split(" · ")[0]}
+                      {sp.detail.split(" · ")[1] && <span className="block">{sp.detail.split(" · ")[1]}</span>}
+                    </span>
+                  );
+                })()}
+              </td>
               <td className="text-right font-mono text-muted-foreground">{price(p.target)}</td>
               <td className="text-right font-mono">{price(last)}</td>
               <td className="pl-4">

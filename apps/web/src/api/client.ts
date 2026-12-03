@@ -815,7 +815,8 @@ export type Journey = {
 
 export type LiveData = { now: string; events: LiveEvent[]; journeys: Journey[]; stations: Station[] };
 
-export function useLive(hours = 24) {
+/** hours = 0 means today (since midnight IST). */
+export function useLive(hours = 0) {
   return useQuery({
     queryKey: ["live", hours],
     queryFn: () => request<LiveData>(`/live?hours=${hours}`),

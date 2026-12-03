@@ -54,7 +54,7 @@ export function Dashboard() {
   const approvals = useLtOrders("pending_approval");
   const runner = useRunner();
   const desks = useDesksStatus();
-  const live = useLive(24);
+  const live = useLive(0);
   const liveEvents = live.data?.events ?? [];
   const liveJourneys = live.data?.journeys ?? [];
   const freshEvents = useFreshIds(liveEvents.map((e) => e.id));

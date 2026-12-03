@@ -25,7 +25,7 @@ export function LiveBadge({ running }: { running: boolean }) {
 }
 
 export function LivePage() {
-  const [hours, setHours] = useState(24);
+  const [hours, setHours] = useState(0);
   const live = useLive(hours);
   const agents = useAgentsStatus();
   const desks = useDesksStatus();
@@ -53,6 +53,7 @@ export function LivePage() {
           <LiveBadge running={running} />
           <select className="h-8 border border-border bg-background px-2 text-xs" value={hours}
                   onChange={(e) => setHours(Number(e.target.value))} aria-label="Window">
+            <option value={0}>Today</option>
             <option value={6}>Last 6 h</option>
             <option value={24}>Last 24 h</option>
             <option value={72}>Last 3 days</option>

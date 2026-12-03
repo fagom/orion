@@ -452,7 +452,7 @@ export function EventFeed({ events, fresh, limit = 60, hideQuietScans = false }:
   const [open, setOpen] = useState<string | null>(null);
   const rows = events.filter((e) => !(hideQuietScans && e.kind === "scan" && e.outcome === "quiet")).slice(0, limit);
   if (!rows.length) {
-    return <p className="border border-border px-3 py-6 text-center text-sm text-muted-foreground">Quiet. Nothing in this window yet.</p>;
+    return <p className="border border-border px-3 py-6 text-center text-sm text-muted-foreground">Quiet. Nothing in this window yet — today's activity starts with the first scan.</p>;
   }
   return (
     <ol className="divide-y divide-border border border-border">

@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 
 import type { DecisionRow, DecisionStatus, Position } from "@/api/client";
-import { cn, timeAgo } from "@/lib/utils";
+import { cn, whenShort } from "@/lib/utils";
 
 const STATUS: Record<string, { label: string; token: string }> = {
   reviewing: { label: "Reviewing", token: "--status-trade-proposed" },
@@ -91,7 +91,7 @@ export function DecisionTable({ rows, compact = false }: { rows: DecisionRow[]; 
           title={d.symbol}
           side={d.side}
           meta={<>
-            {compact ? timeAgo(d.created_at) : new Date(d.created_at).toLocaleString("en-IN", { hour12: false, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+            {compact ? whenShort(d.created_at) : new Date(d.created_at).toLocaleString("en-IN", { hour12: false, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
             {" · "}{d.setup.replaceAll("_", " ")} · score {d.score.toFixed(0)}
             {!compact && <> · {qtyLabel(d.final_qty ?? d.proposed_qty, d.instrument)}</>}
           </>}
@@ -118,7 +118,7 @@ export function DecisionTable({ rows, compact = false }: { rows: DecisionRow[]; 
           <tr key={d.id} className="hover:bg-accent/40">
             <td className="py-2 font-mono text-xs text-muted-foreground">
               <Link to={`/decisions/${d.id}`} className="hover:text-foreground">
-                {compact ? timeAgo(d.created_at) : new Date(d.created_at).toLocaleString("en-IN", { hour12: false })}
+                {compact ? whenShort(d.created_at) : new Date(d.created_at).toLocaleString("en-IN", { hour12: false })}
               </Link>
             </td>
             <td>

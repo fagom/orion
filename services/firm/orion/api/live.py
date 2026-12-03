@@ -3,7 +3,7 @@
 GET /api/live returns
   * events: scans, scanner proposals, every agent run with its verdict and reasons, risk-gate results, paper fills,
     exits and journal post-mortems, newest first
-  * journeys: today's (or the window's) decisions as paths through the stations
+  * journeys: the window's decisions (hours=0: today's, since midnight IST) as paths through the stations
     scanner -> strategist -> analyst -> cio -> gate -> fill, with where each one ended and why
 Read-only; built from the ledger tables, so it works the same for the API process and the runner.
 """
@@ -63,7 +63,9 @@ def journey(d: dict[str, Any]) -> dict[str, Any]:
 
 def build(request: Request, hours: int, limit: int) -> dict[str, Any]:
     snap = load_snapshot(request.app.state.store)
-    since = datetime.now(IST) - timedelta(hours=hours)
+    now = datetime.now(IST)
+    # hours=0 means "today": since midnight IST, so a new session starts clean instead of replaying yesterday
+    since = now.replace(hour=0, minute=0, second=0, microsecond=0) if hours == 0 else now - timedelta(hours=hours)
     agent_name = {k: a.name for k, a in snap.agents.items()}
     desk_name = {k: d.name for k, d in snap.desks.items()}
     p = {"since": since, "n": limit}
@@ -163,7 +165,7 @@ def router() -> APIRouter:
     r = APIRouter()
 
     @r.get("/live")
-    def live(request: Request, hours: int = Query(24, ge=1, le=168), limit: int = Query(150, ge=10, le=500)):
+    def live(request: Request, hours: int = Query(24, ge=0, le=168), limit: int = Query(150, ge=10, le=500)):
         return build(request, hours, limit)
 
     return r

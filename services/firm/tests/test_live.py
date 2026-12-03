@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from orion.api.app import create_app
 from orion.api.live import journey
@@ -69,3 +70,18 @@ def test_live_feed_streams_a_real_session(clean_engine):
     assert j["result"] == "filled" and [s["station"] for s in j["stations"]] == [
         "scanner", "strategist", "analyst", "gate", "fill"]
     assert body["stations"][0] == "scanner"
+
+    # hours=0 is "today" (since midnight IST): once the session is from an earlier day it must not show at the open
+    with clean_engine.begin() as cx:
+        cx.execute(text("update scan_runs set started_at = started_at - interval '2 days', "
+                        "finished_at = finished_at - interval '2 days'"))
+        cx.execute(text("update decisions set created_at = created_at - interval '2 days'"))
+        cx.execute(text("update agent_runs set created_at = created_at - interval '2 days', "
+                        "finished_at = finished_at - interval '2 days'"))
+        cx.execute(text("update positions set opened_at = opened_at - interval '2 days', "
+                        "closed_at = closed_at - interval '2 days'"))
+    with TestClient(create_app(clean_engine, run_firm=False, auth=None)) as c:
+        today = c.get("/api/live", params={"hours": 0}).json()
+        week = c.get("/api/live", params={"hours": 168}).json()
+    assert today["events"] == [] and today["journeys"] == []
+    assert len(week["journeys"]) == 1

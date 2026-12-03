@@ -21,6 +21,14 @@ export function timeAgo(iso: string): string {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
+/** Compact time for lists: "12m ago" for today (IST), "2 Dec 15:10" for earlier days. */
+export function whenShort(iso: string): string {
+  const d = new Date(iso);
+  const day = (x: Date) => x.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  if (day(d) === day(new Date())) return timeAgo(iso);
+  return d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour12: false, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
 export function initials(name: string): string {
   return name
     .split(/\s+/)

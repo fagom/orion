@@ -58,6 +58,10 @@ def test_live_feed_streams_a_real_session(clean_engine):
         engine.scan(snap, "test-desk", t)
         t += timedelta(minutes=5)
 
+    # Fills are stamped with the replayed session's time (a fixed past date); bring them into the API's window.
+    with clean_engine.begin() as cx:
+        cx.execute(text("update positions set opened_at = now() - interval '1 hour', "
+                        "closed_at = case when closed_at is null then null else now() - interval '30 minutes' end"))
     with TestClient(create_app(clean_engine, run_firm=False, auth=None)) as c:
         body = c.get("/api/live", params={"hours": 168}).json()
     kinds = {e["kind"] for e in body["events"]}
@@ -70,6 +74,28 @@ def test_live_feed_streams_a_real_session(clean_engine):
     assert j["result"] == "filled" and [s["station"] for s in j["stations"]] == [
         "scanner", "strategist", "analyst", "gate", "fill"]
     assert body["stations"][0] == "scanner"
+
+    # Each scan keeps its trace: what was fetched, each setup check, the score, and how the decision ended.
+    scan_ev = next(e for e in body["events"] if e["kind"] == "scan" and e["outcome"] == "info")
+    assert scan_ev["scan_id"] and scan_ev["items"] and scan_ev["items"][0].startswith("CRUDEOIL")
+    with TestClient(create_app(clean_engine, run_firm=False, auth=None)) as c:
+        listed = c.get("/api/scans", params={"desk": "test-desk"}).json()
+        details = [c.get(f"/api/scans/{x['id']}").json() for x in listed if x["candidates"]]
+    detail = next(d for d in details if d["decisions"])  # the scan that traded
+    kinds = [st["kind"] for st in detail["trace"]]
+    for k in ("context", "fetch", "regime", "setup", "score", "decision"):
+        assert k in kinds, k
+    assert kinds.index("fetch") < kinds.index("setup") < kinds.index("score") < kinds.index("decision")
+    dec_step = next(st for st in detail["trace"] if st["kind"] == "decision")
+    assert dec_step["outcome"] == "filled" and dec_step["decision_id"] == detail["decisions"][0]["id"]
+    assert {r["purpose"] for r in detail["decisions"][0]["agent_runs"]} >= {"strike_selection"}
+    assert detail["summary"] and listed and all(s["has_trace"] for s in listed)
+    # quiet scans say why for every instrument
+    quiet = [s for s in listed if s["candidates"] == 0]
+    with TestClient(create_app(clean_engine, run_firm=False, auth=None)) as c:
+        q = c.get(f"/api/scans/{quiet[0]['id']}").json()
+    assert any(st["kind"] == "setup" and st["outcome"] == "miss" for st in q["trace"]) \
+        or any(st["kind"] == "fetch" and st["outcome"] != "ok" for st in q["trace"])
 
     # hours=0 is "today" (since midnight IST): once the session is from an earlier day it must not show at the open
     with clean_engine.begin() as cx:

@@ -148,14 +148,14 @@ export function DecisionsPage() {
   );
 }
 
-const OUTCOME_ICON: Record<string, React.ReactNode> = {
+export const OUTCOME_ICON: Record<string, React.ReactNode> = {
   approve: <CircleCheck className="size-4 text-pnl-up" />,
   reduce: <Gauge className="size-4 text-[var(--status-trade-reduced)]" />,
   reject: <CircleX className="size-4 text-pnl-down" />,
   error: <CircleX className="size-4 text-pnl-down" />,
 };
 
-function TimelineItem({ icon, title, meta, children }: { icon: React.ReactNode; title: React.ReactNode; meta?: React.ReactNode; children?: React.ReactNode }) {
+export function TimelineItem({ icon, title, meta, children }: { icon: React.ReactNode; title: React.ReactNode; meta?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <li className="relative flex gap-3 pb-6 last:pb-0">
       <span className="absolute top-6 bottom-0 left-[11px] w-px bg-border" aria-hidden />
@@ -171,7 +171,7 @@ function TimelineItem({ icon, title, meta, children }: { icon: React.ReactNode; 
   );
 }
 
-function VerdictCard({ step, run }: { step: ReviewStep; run?: AgentRun }) {
+export function VerdictCard({ step, run }: { step: ReviewStep; run?: AgentRun }) {
   const v = run?.verdict as { reasons?: string[]; risks?: string[]; confidence?: number; summary?: string; flags?: string[] } | null | undefined;
   return (
     <div className="rounded-md border border-border p-3 text-sm">
@@ -294,6 +294,7 @@ export function DecisionDetailPage() {
           <Props title="Decision" rows={[
             ["Status", <StatusBadge key="s" status={d.status} />],
             ["Desk", <Link key="d" to={`/desks/${d.desk_key}`} className="hover:underline">{d.desk_key}</Link>],
+            ...(d.scan_run_id ? [["Scan", <Link key="sc" to={`/scans/${d.scan_run_id}`} className="hover:underline">timeline →</Link>] as [string, React.ReactNode]] : []),
             ["Review mode", d.review.mode ?? "—"],
             ["Final qty", String(d.final_qty ?? 0)],
             ["LLM cost", formatUsd(cost)],
@@ -469,13 +470,18 @@ export function RoutinesPage() {
           <tbody className="divide-y divide-border">
             {scans.data.map((s) => (
               <tr key={s.id}>
-                <td className="py-2 font-mono text-xs text-muted-foreground">{new Date(s.started_at).toLocaleString("en-IN", { hour12: false })}</td>
+                <td className="py-2 font-mono text-xs text-muted-foreground">
+                  <Link to={`/scans/${s.id}`} className="hover:text-foreground hover:underline">
+                    {new Date(s.started_at).toLocaleString("en-IN", { hour12: false })}
+                  </Link>
+                </td>
                 <td>{s.desk_key}</td>
                 <td className="text-xs text-muted-foreground">{s.mode}</td>
                 <td className="text-right font-mono">{s.symbols}</td>
                 <td className="text-right font-mono">{s.candidates}</td>
                 <td className="max-w-md truncate pl-4 text-xs">
                   {s.error ? <span className="text-destructive">{s.error}</span> : s.finished_at ? "ok" : "running"}
+                  {s.has_trace && <Link to={`/scans/${s.id}`} className="ml-2 text-muted-foreground hover:text-foreground">timeline →</Link>}
                 </td>
               </tr>
             ))}

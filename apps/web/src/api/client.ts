@@ -340,6 +340,47 @@ export type ScanRun = {
   symbols: number;
   candidates: number;
   error: string | null;
+  has_trace?: boolean;
+};
+
+export type TraceStep = {
+  ms: number;
+  kind: "context" | "fetch" | "regime" | "setup" | "filter" | "score" | "decision" | "error";
+  outcome: string;
+  text: string;
+  symbol?: string;
+  setup?: string;
+  decision_id?: string;
+  data?: Record<string, unknown>;
+};
+
+export type ScanDecision = {
+  id: string;
+  created_at: string;
+  symbol: string;
+  underlying: string | null;
+  instrument: string | null;
+  side: string;
+  setup: string;
+  score: number;
+  status: DecisionStatus;
+  review: { steps?: ReviewStep[]; mode?: string } | null;
+  gate: { action: string; qty: number; reasons: string[]; checks: Record<string, boolean> } | null;
+  final_qty: number | null;
+  entry: number;
+  stop: number;
+  target: number;
+  index_side: string | null;
+  agent_runs: AgentRun[];
+};
+
+export type ScanDetail = ScanRun & {
+  desk_name: string;
+  trace: TraceStep[];
+  summary: string[];
+  decisions: ScanDecision[];
+  prev_id: string | null;
+  next_id: string | null;
 };
 
 export type Costs = {
@@ -396,6 +437,10 @@ export function usePositions(status: "open" | "closed" | "all", day?: string) {
 export function useAgentRuns(agent?: string) {
   const qs = agent ? `?agent=${agent}` : "";
   return useQuery({ queryKey: ["agent-runs", agent ?? "*"], queryFn: () => request<AgentRun[]>(`/agent-runs${qs}`) });
+}
+
+export function useScan(id: string) {
+  return useQuery({ queryKey: ["scan", id], queryFn: () => request<ScanDetail>(`/scans/${id}`), enabled: !!id });
 }
 
 export function useScans() {
@@ -794,6 +839,7 @@ export type LiveEvent = {
   risks?: string[];
   value?: number;
   meta?: { model?: string; latency_ms?: number; cost_usd?: number; confidence?: number | null };
+  scan_id?: string;
 };
 
 export type Station = "scanner" | "strategist" | "analyst" | "cio" | "gate" | "fill";

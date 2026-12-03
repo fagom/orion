@@ -459,7 +459,7 @@ export function EventFeed({ events, fresh, limit = 60, hideQuietScans = false }:
       {rows.map((e) => {
         const Icon = KIND_ICON[e.kind] ?? Sparkles;
         const t = toneOf(e.outcome);
-        const more = (e.items?.length ?? 0) > 1 || (e.risks?.length ?? 0) > 0;
+        const more = (e.items?.length ?? 0) > (e.kind === "scan" ? 0 : 1) || (e.risks?.length ?? 0) > 0;
         const isOpen = open === e.id;
         return (
           <li key={e.id} className={cn("px-3 py-2", fresh.has(e.id) && "live-slide-in")}>
@@ -485,10 +485,11 @@ export function EventFeed({ events, fresh, limit = 60, hideQuietScans = false }:
                   {e.meta?.model && <span className="font-mono">{e.meta.model}{e.meta.latency_ms ? ` · ${(e.meta.latency_ms / 1000).toFixed(1)}s` : ""}</span>}
                   {more && (
                     <button type="button" className="hover:text-foreground" onClick={() => setOpen(isOpen ? null : e.id)}>
-                      {isOpen ? "less" : "all reasons"}
+                      {isOpen ? "less" : e.kind === "scan" ? "what it checked" : "all reasons"}
                     </button>
                   )}
                   {e.decision_id && <Link to={`/decisions/${e.decision_id}`} className="hover:text-foreground">decision →</Link>}
+                  {e.scan_id && <Link to={`/scans/${e.scan_id}`} className="hover:text-foreground">timeline →</Link>}
                 </div>
                 {isOpen && (
                   <ul className="mt-1 space-y-0.5 text-xs">

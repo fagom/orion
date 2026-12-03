@@ -141,11 +141,49 @@ def router() -> APIRouter:
         """, {"agent": agent, "limit": limit})
 
     @r.get("/scans")
-    def scans(request: Request, limit: int = Query(50, ge=1, le=500)):
+    def scans(request: Request, limit: int = Query(50, ge=1, le=500), desk: str | None = None,
+              day: date | None = None):
         return _rows(request, """
-            select id, mode, desk_key, bar_ts, started_at, finished_at, symbols, candidates, error
-            from scan_runs order by started_at desc limit :limit
-        """, {"limit": limit})
+            select id, mode, desk_key, bar_ts, started_at, finished_at, symbols, candidates, error,
+                   trace is not null as has_trace
+            from scan_runs
+            where (cast(:desk as text) is null or desk_key = :desk)
+              and (cast(:day as date) is null or (started_at at time zone 'Asia/Kolkata')::date = :day)
+            order by started_at desc limit :limit
+        """, {"limit": limit, "desk": desk, "day": day})
+
+    @r.get("/scans/{scan_id}")
+    def scan(request: Request, scan_id: str):
+        """One scan, step by step: its trace, plus every decision it made with the agents' runs and the gate."""
+        from orion.firm.trace import summarize
+
+        rows = _rows(request, "select * from scan_runs where id = cast(:id as uuid)", {"id": scan_id})
+        if not rows:
+            raise HTTPException(404, "Scan not found")
+        sc = rows[0]
+        decisions = _rows(request, """
+            select id, created_at, symbol, underlying, instrument, side, setup, score, status, review, gate,
+                   final_qty, entry, stop, target, features->'index_side' as index_side
+            from decisions where scan_run_id = cast(:id as uuid) order by created_at
+        """, {"id": scan_id})
+        runs = _rows(request, """
+            select id, created_at, finished_at, decision_id, agent_key, purpose, status, model, latency_ms,
+                   input_tokens, output_tokens, cost_usd, verdict, error
+            from agent_runs where decision_id = any(cast(:ids as uuid[])) order by created_at
+        """, {"ids": [d["id"] for d in decisions]}) if decisions else []
+        for d in decisions:
+            d["agent_runs"] = [r for r in runs if r["decision_id"] == d["id"]]
+        snap = load_snapshot(request.app.state.store)
+        desk = snap.desks.get(sc["desk_key"])
+        prev_next = _rows(request, """
+            select (select id from scan_runs where desk_key = :d and started_at < s.started_at
+                    order by started_at desc limit 1) as prev_id,
+                   (select id from scan_runs where desk_key = :d and started_at > s.started_at
+                    order by started_at limit 1) as next_id
+            from scan_runs s where s.id = cast(:id as uuid)
+        """, {"d": sc["desk_key"], "id": scan_id})[0]
+        return {**sc, "desk_name": desk.name if desk else sc["desk_key"], "trace": sc.get("trace") or [],
+                "summary": summarize(sc.get("trace")), "decisions": decisions, **prev_next}
 
     @r.get("/desks/status")
     def desks_status(request: Request):

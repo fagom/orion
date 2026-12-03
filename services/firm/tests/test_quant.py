@@ -98,6 +98,36 @@ def test_ema_pullback_disabled():
     assert ema_pullback(uptrend_with_pullback(), "TEST", "NSE", EmaPullbackConfig(enabled=False)) is None
 
 
+def _why_pullback(bars, cfg=None) -> list[str]:
+    why: list[str] = []
+    assert ema_pullback(bars, "TEST", "NSE", cfg or EmaPullbackConfig(min_adx=15), why) is None
+    return why
+
+
+def test_ema_pullback_says_why_it_did_not_fire():
+    """Each miss carries one plain reason, for the scan trace."""
+    assert _why_pullback(uptrend_with_pullback(), EmaPullbackConfig(enabled=False)) == ["setup disabled"]
+    assert _why_pullback(uptrend_with_pullback().head(30))[0].startswith("only 30 bars")
+    flat = bars_from(flat_days(4, SESSION))
+    assert _why_pullback(flat, EmaPullbackConfig())[0].startswith("no trend: ADX")
+    trend = uptrend_with_pullback().iloc[:-2]  # steady climb, never touched the EMA
+    assert "no pullback" in _why_pullback(trend)[0]
+    no_confirm = uptrend_with_pullback().iloc[:-1]  # the pullback bar itself: closed red
+    assert "closed red" in _why_pullback(no_confirm)[0] or "not above EMA" in _why_pullback(no_confirm)[0]
+    # a fired setup leaves `why` empty
+    why: list[str] = []
+    assert ema_pullback(uptrend_with_pullback(), "TEST", "NSE", EmaPullbackConfig(min_adx=15), why) and why == []
+
+
+def test_orb_says_why_it_did_not_fire():
+    why: list[str] = []
+    assert orb(orb_session(breakout_close=100.9), "TEST", "NSE", OrbConfig(), why=why) is None
+    assert why and why[0].startswith("close 100.90 inside the opening range")
+    why = []
+    assert orb(orb_session(), "TEST", "NSE", OrbConfig(valid_until="09:25"), why=why) is None
+    assert why == ["past the 09:25 cut-off"]
+
+
 # ---------------------------------------------------------------- regime ---
 
 

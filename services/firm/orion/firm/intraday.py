@@ -25,6 +25,7 @@ from orion.firm.option_chain import ChainRow, ChainSource
 from orion.firm.ledger import PositionRow
 from orion.firm.market import MarketData
 from orion.firm.review import ReviewContext, Reviewer, ReviewStep
+from orion.firm.trace import ScanTrace
 from orion.paper.charges import round_trip
 from orion.config.schema import REVERSION_SETUPS
 from orion.quant.context import day_change_pct, index_state, rs_allowed, trend_allowed
@@ -116,35 +117,56 @@ class IntradayEngine:
         scan_id = self.ledger.start_scan(desk_key, now)
         errors: list[str] = []
         found: list[tuple[Candidate, Any, dict, float, Tradable]] = []
+        trace = ScanTrace()
 
         if self.on_activity:
             self.on_activity(f"desk:{desk_key}", f"scanning {len(desk.watchlist)} instruments")
-        if desk.enabled and desk.book == "intraday" and snap.routines.scanner_enabled:
+        if not desk.enabled:
+            trace.step("context", "skip", "desk is disabled")
+        elif desk.book != "intraday":
+            trace.step("context", "skip", f"desk book is {desk.book}, not intraday")
+        elif not snap.routines.scanner_enabled:
+            trace.step("context", "skip", "scanner is turned off in routines")
+        else:
+            trace.step("context", "info", f"scanning {len(desk.watchlist)} instruments on {desk.timeframe} "
+                                          f"(HTF {desk.htf_timeframe}); setups: {', '.join(desk.setups)}; "
+                                          f"score threshold {snap.scoring.score_threshold:g}",
+                       data={"watchlist": list(desk.watchlist), "timeframe": desk.timeframe,
+                             "htf": desk.htf_timeframe, "setups": list(desk.setups),
+                             "threshold": snap.scoring.score_threshold})
             ctx = None
             if desk.market_index and (desk.index_filter or desk.relative_strength or desk.reversion_range_only):
                 try:
                     ctx = self.index_context(snap, desk_key, now)
+                    trace.step("context", "ok", f"{desk.market_index} is {ctx.state}, "
+                                                f"{ctx.day_change_pct:+.2f}% on the day",
+                               data={"index": desk.market_index, "state": ctx.state,
+                                     "day_change_pct": round(ctx.day_change_pct, 2)})
                 except Exception as e:
                     errors.append(f"{desk.market_index} (market context): {e}")
+                    trace.step("context", "error", f"{desk.market_index} market context unavailable: {e}; "
+                                                   "setups that need it stand aside")
             for name in desk.watchlist:
                 try:
-                    found.extend(self._candidates_for(snap, desk_key, name, now, ctx))
+                    found.extend(self._candidates_for(snap, desk_key, name, now, ctx, trace))
                 except Exception as e:  # one bad symbol must not stop the scan
                     errors.append(f"{name}: {e}")
+                    trace.step("error", "error", str(e)[:300], symbol=name)
 
         found.sort(key=lambda f: f[1].total, reverse=True)  # best candidates claim capacity first
         decisions = []
         for cand, sc, regime, htf, tradable in found:
             try:  # one bad candidate (no contract, no price) must not stop the scan
-                did = self._decide(snap, desk_key, cand, sc, regime, htf, tradable, now, scan_id)
+                did = self._decide(snap, desk_key, cand, sc, regime, htf, tradable, now, scan_id, trace)
             except Exception as e:
                 errors.append(f"{cand.symbol} {cand.setup}: {e}")
+                trace.step("error", "error", f"{cand.setup}: {str(e)[:300]}", symbol=tradable.underlying)
                 continue
             if did:
                 decisions.append(did)
 
         self.ledger.finish_scan(scan_id, symbols=len(desk.watchlist), candidates=len(found),
-                                error="; ".join(errors)[:2000] or None)
+                                error="; ".join(errors)[:2000] or None, trace=trace.dump())
         if self.on_activity:
             self.on_activity(f"desk:{desk_key}", None)
         return ScanResult(scan_id, len(desk.watchlist), len(found), decisions, errors)
@@ -157,39 +179,85 @@ class IntradayEngine:
             raise ValueError("no index bars for today")
         return index_state(bars, snap.session(desk_key).open, desk.index_or_minutes)
 
-    def _candidates_for(self, snap: Snapshot, desk_key: str, name: str, now: datetime, ctx=None):
+    def _candidates_for(self, snap: Snapshot, desk_key: str, name: str, now: datetime, ctx=None,
+                        trace: ScanTrace | None = None):
         desk = snap.desks[desk_key]
+        tr = trace or ScanTrace()
         tradable = resolve(snap, desk, name, now, self.expiries)
         if tradable is None:
             raise ValueError("no tradable contract (missing contract spec or contract months)")
+        t0 = tr.ms()
         bars = self.market.bars(tradable.symbol, tradable.exchange, desk.timeframe, now, snap.routines.history_days)
-        if bars.empty or bars.index[-1].date() != now.date():
+        took = tr.ms() - t0
+        last_ts = bars.index[-1] if not bars.empty else None
+        fetched = {"symbol": tradable.symbol, "exchange": tradable.exchange, "interval": desk.timeframe,
+                   "bars": len(bars), "last_bar": last_ts.isoformat() if last_ts is not None else None,
+                   "took_ms": took, "main": True}
+        if last_ts is None:
+            tr.step("fetch", "empty", f"no {desk.timeframe} bars returned ({took} ms)", symbol=name, data=fetched)
             return []
+        if last_ts.date() != now.date():
+            tr.step("fetch", "stale", f"no {desk.timeframe} bars for today: last bar {last_ts:%d %b %H:%M} "
+                                      f"({took} ms)", symbol=name, data=fetched)
+            return []
+        tr.step("fetch", "ok", f"{len(bars)} {desk.timeframe} bars to {last_ts:%H:%M} ({took} ms)",
+                symbol=name, data=fetched)
+        t0 = tr.ms()
         htf_bars = self.market.bars(tradable.symbol, tradable.exchange, desk.htf_timeframe, now,
                                     snap.routines.history_days * 4)
+        htf_last = htf_bars.index[-1] if not htf_bars.empty else None
+        tr.step("fetch", "ok" if htf_last is not None else "empty",
+                f"{len(htf_bars)} {desk.htf_timeframe} bars"
+                + (f" to {htf_last:%d %b %H:%M}" if htf_last is not None else "") + f" ({tr.ms() - t0} ms)",
+                symbol=name, data={"interval": desk.htf_timeframe, "bars": len(htf_bars), "took_ms": tr.ms() - t0,
+                                   "last_bar": htf_last.isoformat() if htf_last is not None else None})
         reg = read_regime(bars)
+        last_bar = bars.iloc[-1]
+        tr.step("regime", "info", f"{reg.regime.replace('_', ' ')}, ADX {_r(reg.adx)}, close {_r(last_bar.close)}",
+                symbol=name, data={"regime": reg.regime, "adx": _r(reg.adx), "ema20": _r(reg.ema_fast),
+                                   "ema50": _r(reg.ema_slow), "bar": last_ts.strftime("%H:%M"),
+                                   "o": _r(last_bar.open), "h": _r(last_bar.high), "l": _r(last_bar.low),
+                                   "c": _r(last_bar.close)})
         session = snap.session(desk_key)
         out = []
         for setup_key in desk.setups:
             cfg = snap.setups.get(setup_key) if setup_key in SETUP_KINDS else None
             if cfg is None:
+                tr.step("setup", "miss", f"{setup_key}: not configured", symbol=name, setup=setup_key)
                 continue
             cfg = desk_setup(cfg, setup_key, desk)
-            cand = detect(setup_key, bars, tradable.symbol, tradable.exchange, cfg, session.open)
+            why: list[str] = []
+            cand = detect(setup_key, bars, tradable.symbol, tradable.exchange, cfg, session.open, why)
             if cand is None:
+                tr.step("setup", "miss", f"{setup_key}: {why[-1] if why else 'no setup on this bar'}",
+                        symbol=name, setup=setup_key)
                 continue
+            tr.step("setup", "hit", f"{setup_key} {cand.side} at {cand.entry:,.2f} (stop {cand.stop:,.2f}, "
+                                    f"target {cand.target:,.2f}, quality {cand.quality:g})",
+                    symbol=name, setup=setup_key, data={"side": cand.side, "entry": cand.entry, "stop": cand.stop,
+                                                        "target": cand.target, "quality": cand.quality,
+                                                        "features": cand.features})
             reverting = setup_key in REVERSION_SETUPS
             if desk.market_index and (desk.index_filter or desk.relative_strength or desk.reversion_range_only):
                 if ctx is None:  # context required but unavailable: stand aside rather than trade blind
+                    tr.step("filter", "reject", f"{setup_key}: stood aside, market context unavailable",
+                            symbol=name, setup=setup_key)
                     continue
                 stock_chg = day_change_pct(bars)
                 if reverting:
                     if desk.reversion_range_only and ctx.state != "range":
+                        tr.step("filter", "reject", f"{setup_key}: reversion only in a range day; "
+                                                    f"{desk.market_index} is {ctx.state}", symbol=name, setup=setup_key)
                         continue
                 else:
                     if desk.index_filter and not trend_allowed(ctx, cand.side):
+                        tr.step("filter", "reject", f"{setup_key} {cand.side}: against {desk.market_index} "
+                                                    f"({ctx.state})", symbol=name, setup=setup_key)
                         continue
                     if desk.relative_strength and not rs_allowed(stock_chg, ctx.day_change_pct, cand.side):
+                        tr.step("filter", "reject", f"{setup_key} {cand.side}: relative strength "
+                                                    f"{stock_chg:+.2f}% vs {desk.market_index} "
+                                                    f"{ctx.day_change_pct:+.2f}%", symbol=name, setup=setup_key)
                         continue
                 cand = dc_replace(cand, features={**cand.features, "index_state": ctx.state,
                                                "index_change_pct": round(ctx.day_change_pct, 2),
@@ -197,7 +265,13 @@ class IntradayEngine:
             align = 50.0 if reverting else htf_alignment(htf_bars, cand.side)
             fit = reversion_fit(reg.regime, cand.side) if reverting else regime_fit(reg.regime, cand.side)
             sc = score(snap.scoring, setup_quality=cand.quality, regime_fit=fit, htf_alignment=align)
-            if sc.total < snap.scoring.score_threshold:
+            passed = sc.total >= snap.scoring.score_threshold
+            tr.step("score", "pass" if passed else "fail",
+                    f"score {sc.total:.1f} {'≥' if passed else '<'} {snap.scoring.score_threshold:g} "
+                    f"(setup {sc.setup:.0f}, regime {sc.regime:.0f}, HTF {sc.htf:.0f})"
+                    + (" → candidate" if passed else ""),
+                    symbol=name, setup=setup_key, data=sc.as_dict())
+            if not passed:
                 continue
             regime = {"regime": reg.regime, "adx": _r(reg.adx), "ema20": _r(reg.ema_fast), "ema50": _r(reg.ema_slow)}
             recent = [
@@ -341,18 +415,39 @@ class IntradayEngine:
                 self.ledger.link_agent_run(st.run_id, decision_id)
 
     def _decide(self, snap: Snapshot, desk_key: str, cand: Candidate, sc, regime: dict, htf: float,
-                tradable: Tradable, now: datetime, scan_id: str) -> str | None:
+                tradable: Tradable, now: datetime, scan_id: str, trace: ScanTrace | None = None) -> str | None:
+        name = tradable.underlying
+
+        def settle(decision_id: str, **fields: Any) -> str:
+            """Write the decision's final state, and note the outcome in the scan trace."""
+            fill_px = fields.pop("_fill", None)
+            self.ledger.update_decision(decision_id, **fields)
+            if fill_px is not None:
+                fields["_fill"] = fill_px
+            if trace is not None:
+                trace.step("decision", fields.get("status", "?"), _decision_line(fields, cand.symbol),
+                           symbol=name, setup=cand.setup, decision_id=decision_id)
+            return decision_id
+
         fill_override: float | None = None
         pre_steps: list[ReviewStep] = []
         if tradable.instrument == "options":
             if self.ledger.option_signal_seen(desk_key, tradable.underlying, cand.setup, cand.side, now.date()):
+                if trace is not None:
+                    trace.step("decision", "skip", f"{cand.setup} {cand.side} already acted on today",
+                               symbol=name, setup=cand.setup)
                 return None  # already bought or skipped on this setup and direction today
             closed = entries_closed(snap, desk_key, now, self.ledger.day_halt(now.date()))
             sel = self._select_option(snap, desk_key, cand, tradable, now, allow_agent=not closed)
             pre_steps = sel.steps
             if sel.contract is None:
-                return self._record_option_skip(snap, desk_key, cand, sc, regime, htf, tradable, now, scan_id,
-                                                pre_steps, sel.context)
+                did = self._record_option_skip(snap, desk_key, cand, sc, regime, htf, tradable, now, scan_id,
+                                               pre_steps, sel.context)
+                if trace is not None and did:
+                    trace.step("decision", "vetoed", _decision_line({"status": "vetoed", "review": {
+                        "steps": [st.__dict__ for st in pre_steps]}}, cand.symbol),
+                        symbol=name, setup=cand.setup, decision_id=did)
+                return did
             cand, tradable, fill_override = self._option_trade(snap, desk_key, cand, tradable, now, sel.contract,
                                                                sel.row, sel.context)
         capital = snap.desk_capital(desk_key)
@@ -375,19 +470,21 @@ class IntradayEngine:
         }
         decision_id = self.ledger.insert_decision(rec)
         if decision_id is None:
+            if trace is not None:
+                trace.step("decision", "skip", f"{cand.setup} {cand.side} on {cand.symbol} already fired today",
+                           symbol=name, setup=cand.setup)
             return None  # this setup already fired for this contract today
         self._link_runs(pre_steps, decision_id)
         if qty < 1:  # recorded (not dropped) so the desk's signals stay visible
             reason = too_small_reason(snap.risk, capital, cand.entry, cand.stop, tradable.multiplier,
                                       tradable.instrument)
-            self.ledger.update_decision(
+            return settle(
                 decision_id, status="blocked", final_qty=0,
                 review={"approved": False, "mode": "deterministic", "multiplier": 0.0, "steps": [
                     *[st.__dict__ for st in pre_steps], {
                     "agent_key": None, "purpose": "sizing", "outcome": "reject", "multiplier": 0.0,
                     "note": f"Agents not consulted: {reason}", "run_id": None}]},
                 gate={"action": "block", "qty": 0, "reasons": [reason], "checks": {"position_size": False}})
-            return decision_id
 
         groups = group_of(snap)
         book = self.ledger.book_state(now.date(), capital, desk_key, groups)
@@ -412,16 +509,14 @@ class IntradayEngine:
         review = outcome.as_dict()
         review["steps"][0:0] = [st.__dict__ for st in pre_steps]  # strike selection comes first
         if not outcome.approved:
-            self.ledger.update_decision(decision_id, status="vetoed", review=review, final_qty=0)
-            return decision_id
+            return settle(decision_id, status="vetoed", review=review, final_qty=0)
         reviewed_qty = math.floor(qty * outcome.multiplier)
         if reviewed_qty < 1:  # e.g. "reduce ×0.5" on a single lot: the agents' reduction removed the trade
             review["steps"].append({"agent_key": None, "purpose": "sizing", "outcome": "reject", "multiplier": 0.0,
                                     "note": f"Reduced {qty} × {outcome.multiplier:g} rounds to zero "
                                             f"{'lots' if tradable.instrument == 'futures' else 'shares'}",
                                     "run_id": None})
-            self.ledger.update_decision(decision_id, status="vetoed", review=review, final_qty=0)
-            return decision_id
+            return settle(decision_id, status="vetoed", review=review, final_qty=0)
 
         # 2. deterministic risk gate (final)
         book = self.ledger.book_state(now.date(), capital, desk_key, groups)
@@ -435,8 +530,7 @@ class IntradayEngine:
             if note:
                 review["steps"].append(note.__dict__)
         if gate.action == "block":
-            self.ledger.update_decision(decision_id, status="blocked", review=review, gate=gate_d, final_qty=0)
-            return decision_id
+            return settle(decision_id, status="blocked", review=review, gate=gate_d, final_qty=0)
 
         # 3. paper fill
         if fill_override is not None:
@@ -444,8 +538,7 @@ class IntradayEngine:
         else:
             px = self.market.fill_price(cand.symbol, cand.exchange, now, side=cand.side)
             if px is None:
-                self.ledger.update_decision(decision_id, status="error", review=review, gate=gate_d, final_qty=0)
-                return decision_id
+                return settle(decision_id, status="error", review=review, gate=gate_d, final_qty=0)
             slip = px * snap.paper.slippage_bps / 10_000
             fill = round(px + slip if cand.side == "BUY" else px - slip, 2)
         position_id = str(uuid.uuid4())
@@ -455,8 +548,8 @@ class IntradayEngine:
             target=cand.target, opened_at=now, last_price=fill, instrument=tradable.instrument,
             underlying=tradable.underlying, multiplier=tradable.multiplier,
         ))
-        self.ledger.update_decision(decision_id, status="filled", review=review, gate=gate_d, final_qty=gate.qty,
-                                    position_id=position_id)
+        settle(decision_id, status="filled", review=review, gate=gate_d, final_qty=gate.qty,
+               position_id=position_id, _fill=fill)
         self._emit({"event": "entry", "desk_key": desk_key, "desk": snap.desks[desk_key].name,
                     "symbol": cand.symbol, "side": cand.side, "qty": gate.qty, "instrument": tradable.instrument,
                     "price": fill, "stop": cand.stop, "target": cand.target, "setup": cand.setup,
@@ -554,6 +647,31 @@ class IntradayEngine:
                     "symbol": p.symbol, "side": p.side, "qty": p.qty, "instrument": p.instrument,
                     "price": exit_px, "entry": p.entry_price, "reason": reason,
                     "net_pnl": round(gross - charges, 2), "decision_id": p.decision_id})
+
+
+_AGENT_NAMES = {"strike_selection": "strategist", "review": "analyst", "escalation": "CIO", "sizing": "sizing",
+                "precheck": "precheck", "deterministic": "rule"}
+
+
+def _decision_line(fields: dict, symbol: str) -> str:
+    """How a decision ended, in one line: the step that settled it, and why."""
+    status = fields.get("status", "?")
+    steps = (fields.get("review") or {}).get("steps") or []
+    gate = fields.get("gate") or {}
+    if status == "filled":
+        return f"filled {fields.get('final_qty')} {symbol} @ {fields.get('_fill', '?')}"
+    if status == "blocked":
+        reasons = gate.get("reasons") or []
+        return "blocked by the risk gate: " + (reasons[0] if reasons else "no reason given")
+    if status == "error":
+        return "error: no fill price"
+    deciding = next((st for st in reversed(steps)
+                     if st.get("outcome") in ("reject", "reduce", "error", "skip")), steps[-1] if steps else None)
+    if deciding is None:
+        return status
+    who = _AGENT_NAMES.get(deciding.get("purpose"), deciding.get("purpose") or "review")
+    note = (deciding.get("note") or "").split("\n")[0][:220]
+    return f"{status} by {who} ({deciding.get('outcome')}): {note}" if note else f"{status} by {who}"
 
 
 def _r(x: float) -> float | None:

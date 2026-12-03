@@ -136,6 +136,9 @@ def chain_slot(session_open: datetime, now: datetime, every_min: int) -> datetim
     return session_open + ((now - session_open) // step) * step
 
 
+TRACE_KEEP_DAYS = 30  # scan_runs.trace older than this is cleared nightly
+
+
 class FirmRunner:
     def __init__(self, engine: Engine | None = None):
         self.engine = engine or get_engine()
@@ -199,6 +202,7 @@ class FirmRunner:
             rec.record_eod(now.date())
             rec.archive_chains(now)
             self.status.last_record_at = now
+            self._prune_traces()
 
         # 2. which desks are in session (each desk has its own hours and exchange holidays)
         live: dict[str, datetime] = {}
@@ -335,6 +339,15 @@ class FirmRunner:
                                         if r.get("symbol") and (r.get("data") or {}).get("ltp")}, now)
                 except OpenAlgoError as e:
                     log.warning("Could not mark long-term holdings: %s", e)
+
+    def _prune_traces(self, keep_days: int = TRACE_KEEP_DAYS) -> None:
+        """Scan traces are for looking at recent sessions; keep the scan rows, drop old step lists."""
+        try:
+            with self.engine.begin() as c:
+                c.execute(text("update scan_runs set trace = null, trace_summary = null where trace is not null "
+                               "and started_at < now() - make_interval(days => :d)"), {"d": keep_days})
+        except Exception:
+            log.exception("Could not prune old scan traces")
 
     def _last_eod(self) -> datetime | None:
         with self.engine.connect() as c:

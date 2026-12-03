@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy import Engine, text
 
 from orion.data.candles import IST
+from orion.firm.trace import summarize
 from orion.risk.gate import BookState, OpenPosition
 
 
@@ -111,8 +112,9 @@ class MemoryLedger:
         self.scan_runs[sid] = {"desk_key": desk_key, "bar_ts": bar_ts}
         return sid
 
-    def finish_scan(self, scan_id: str, *, symbols: int, candidates: int, error: str | None = None) -> None:
-        self.scan_runs[scan_id].update(symbols=symbols, candidates=candidates, error=error)
+    def finish_scan(self, scan_id: str, *, symbols: int, candidates: int, error: str | None = None,
+                    trace: list | None = None) -> None:
+        self.scan_runs[scan_id].update(symbols=symbols, candidates=candidates, error=error, trace=trace)
 
     # decisions --------------------------------------------------------
     def insert_decision(self, rec: dict[str, Any]) -> str | None:
@@ -196,12 +198,15 @@ class DbLedger:
                 {"m": self.mode, "d": desk_key, "b": bar_ts},
             ).scalar_one())
 
-    def finish_scan(self, scan_id: str, *, symbols: int, candidates: int, error: str | None = None) -> None:
+    def finish_scan(self, scan_id: str, *, symbols: int, candidates: int, error: str | None = None,
+                    trace: list | None = None) -> None:
         with self.engine.begin() as c:
             c.execute(
-                text("update scan_runs set finished_at = now(), symbols = :s, candidates = :c, error = :e "
-                     "where id = :id"),
-                {"s": symbols, "c": candidates, "e": error, "id": scan_id},
+                text("update scan_runs set finished_at = now(), symbols = :s, candidates = :c, error = :e, "
+                     "trace = cast(:t as jsonb), trace_summary = cast(:ts as jsonb) where id = :id"),
+                {"s": symbols, "c": candidates, "e": error, "id": scan_id,
+                 "t": json.dumps(trace, default=str) if trace is not None else None,
+                 "ts": json.dumps(summarize(trace)) if trace is not None else None},
             )
 
     # decisions --------------------------------------------------------

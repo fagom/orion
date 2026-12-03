@@ -29,6 +29,7 @@ import {
   RoutinesPage,
   StrategiesPage,
 } from "@/pages/Trading";
+import { ScanPage } from "@/pages/Scan";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 5_000, retry: 1, refetchOnWindowFocus: true } },
@@ -48,6 +49,7 @@ const router = createBrowserRouter([
       { path: "/floor", element: <FloorPage /> },
       { path: "/decisions", element: <DecisionsPage /> },
       { path: "/decisions/:id", element: <DecisionDetailPage /> },
+      { path: "/scans/:id", element: <ScanPage /> },
       { path: "/positions", element: <PositionsPage /> },
       { path: "/portfolio", element: <PortfolioPage /> },
       { path: "/journal", element: <JournalPage /> },

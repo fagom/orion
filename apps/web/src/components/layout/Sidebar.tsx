@@ -13,6 +13,7 @@ import {
   Inbox,
   LayoutDashboard,
   Layers,
+  Moon,
   ListChecks,
   Network,
   PanelLeftClose,
@@ -22,13 +23,14 @@ import {
   Smartphone,
   ShieldAlert,
   SlidersHorizontal,
+  Sun,
   Users,
   Wallet,
 } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ComponentType } from "react";
 import { NavLink } from "react-router-dom";
 
-import { useAccount, useAgentsStatus, useAuthAction, useAuthStatus, useConfig, useLtOrders } from "@/api/client";
+import { useAccount, useAgentsStatus, useAuthAction, useAuthStatus, useConfig, useLtOrders, useSaveConfig } from "@/api/client";
 import { OrionMark } from "@/components/brand/Logo";
 import { AgentDot } from "@/components/trading/Presence";
 import { cn, initials } from "@/lib/utils";
@@ -65,6 +67,30 @@ export function useSidebarCollapsed() {
 }
 
 const Collapsed = createContext(false);
+
+/** One-click light/dark switch; saves Settings > Appearance so it sticks everywhere. */
+function ThemeToggle({ className }: { className: string }) {
+  const appearance = useConfig<{ theme: string }>("appearance");
+  const save = useSaveConfig("appearance", "default");
+  const doc = appearance.data;
+  const theme = doc?.data.theme ?? "dark";
+  const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const label = dark ? "Switch to light theme" : "Switch to dark theme";
+  const flip = () => {
+    if (!doc || save.isPending) return;
+    const next = dark ? "light" : "dark";
+    document.documentElement.classList.toggle("dark", next === "dark");
+    save.mutate(
+      { data: { ...doc.data, theme: next }, base_version: doc.version, note: `Theme → ${next} (sidebar)` },
+      { onError: () => document.documentElement.classList.toggle("dark", dark) },
+    );
+  };
+  return (
+    <button type="button" onClick={flip} disabled={!doc} className={className} aria-label={label} title={label}>
+      {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+    </button>
+  );
+}
 
 type Item = { to: string; label: string; icon: ComponentType<{ className?: string }>; end?: boolean; badge?: number };
 
@@ -218,6 +244,7 @@ export function Sidebar({ onSearch, collapsed = false, onToggle }: {
           <button type="button" onClick={onSearch} className={iconBtn} aria-label="Search (⌘K)" title="Search (⌘K)">
             <Search className="size-4" />
           </button>
+          <ThemeToggle className={iconBtn} />
         </div>
       ) : (
         <div className="flex items-center gap-1 px-4 py-4">
@@ -226,6 +253,7 @@ export function Sidebar({ onSearch, collapsed = false, onToggle }: {
           <button type="button" onClick={onSearch} className={iconBtn} aria-label="Search (⌘K)">
             <Search className="size-4" />
           </button>
+          <ThemeToggle className={iconBtn} />
           {toggle}
         </div>
       )}

@@ -63,13 +63,15 @@ def test_oversized_trade_is_reduced_never_increased():
 
 def test_sector_cap_counts_open_positions_in_same_sector():
     banks = [OpenPosition("HDFCBANK", "BUY", 200, 1000, 1000), OpenPosition("ICICIBANK", "BUY", 190, 1000, 1000)]
-    r = evaluate(trade(symbol="SBIN", qty=200, entry=1000, stop=990), book(open_positions=banks), RISK, FIRM, SES, NOW)
+    loose = RiskConfig(max_positions_per_group=3)
+    r = evaluate(trade(symbol="SBIN", qty=200, entry=1000, stop=990), book(open_positions=banks), loose, FIRM, SES, NOW)
     assert r.action == "reduce" and r.qty == 10  # 400,000 cap - 390,000 used
 
 
 def test_sector_full_blocks():
     banks = [OpenPosition("HDFCBANK", "BUY", 400, 1000, 1000)]
-    r = evaluate(trade(symbol="SBIN"), book(open_positions=banks), RISK, FIRM, SES, NOW)
+    loose = RiskConfig(max_positions_per_group=3)  # the notional cap, not the position count, blocks here
+    r = evaluate(trade(symbol="SBIN"), book(open_positions=banks), loose, FIRM, SES, NOW)
     assert r.action == "block" and r.checks["min_size"] is False
 
 
@@ -102,7 +104,8 @@ def test_futures_notional_cap_allows_leverage_but_limits_it():
 def test_futures_group_cap_counts_open_energy_positions():
     gas = OpenPosition("NATURALGAS28DEC26FUT", "BUY", 6, 300.0, 300.0, 1250.0, "energy")  # 22.5L notional
     trade = ProposedTrade(qty=1, **dict(CRUDE, stop=7995.0))  # one lot = 8L notional
-    r = evaluate(trade, book(open_positions=[gas]), RISK, FIRM, SES, NOW)
+    loose = RiskConfig(max_positions_per_group=3)  # the notional cap, not the position count, blocks here
+    r = evaluate(trade, book(open_positions=[gas]), loose, FIRM, SES, NOW)
     # energy cap 300% of 10L = 30L; 22.5L used leaves 7.5L, less than one lot
     assert r.action == "block" and r.checks["sector_exposure"] is True and r.checks["min_size"] is False
     metals = OpenPosition("GOLDM04DEC26FUT", "BUY", 6, 13000.0, 13000.0, 10.0, "precious_metals")
@@ -115,3 +118,24 @@ def test_desk_session_sets_the_entry_window():
     assert evaluate(trade, book(), RISK, FIRM, mcx, at(21, 0)).action == "allow"
     assert evaluate(trade, book(), RISK, FIRM, mcx, at(23, 0)).checks["time_window"] is False
     assert evaluate(trade, book(), RISK, FIRM, SES, at(21, 0)).checks["time_window"] is False
+
+
+def test_second_position_in_same_group_is_blocked():
+    gold = [OpenPosition("GOLDM05JAN27FUT", "SELL", 1, 125_600, 125_600, 10, "precious_metals")]
+    silver = ProposedTrade("SILVERM26FEB27FUT", "SELL", 1, 155_841, 157_197, 5, "futures", "precious_metals")
+    r = evaluate(silver, book(open_positions=gold), RiskConfig(max_positions_per_group=1), FIRM, SES, NOW)
+    assert r.action == "block" and r.checks["group_position"] is False and "GOLDM05JAN27FUT" in r.reasons[-1]
+
+
+def test_other_group_is_not_blocked_by_group_limit():
+    gold = [OpenPosition("GOLDM05JAN27FUT", "SELL", 1, 125_600, 125_600, 10, "precious_metals")]
+    crude = ProposedTrade("CRUDEOIL18DEC26FUT", "SELL", 1, 7675, 7742, 100, "futures", "energy")
+    strict = RiskConfig(max_positions_per_group=1)
+    r = evaluate(crude, book(open_positions=gold, capital=1_500_000), strict, FIRM, SES, NOW)
+    assert r.action == "allow" and r.checks["group_position"]
+
+
+def test_desk_stops_after_max_losing_trades():
+    r = evaluate(trade(), book(losses_today=2), RISK, FIRM, SES, NOW)
+    assert r.action == "block" and r.checks["desk_losses"] is False
+    assert evaluate(trade(), book(losses_today=1), RISK, FIRM, SES, NOW).action == "allow"

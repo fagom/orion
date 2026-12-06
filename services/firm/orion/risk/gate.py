@@ -47,6 +47,7 @@ class BookState:
     realized_pnl_today: float
     trades_today: int
     last_entry_at: datetime | None
+    losses_today: int = 0  # this desk's trades closed at a loss today (partials merged into their trade)
 
     @property
     def day_pnl(self) -> float:
@@ -118,6 +119,11 @@ def evaluate(
         return block("daily_loss", f"Day P&L {book.day_pnl:,.0f} has hit the daily loss limit (-{loss_limit:,.0f})")
     checks["daily_loss"] = True
 
+    if book.losses_today >= risk.max_losses_per_desk_day:
+        return block("desk_losses", f"{book.losses_today} losing trades today (max {risk.max_losses_per_desk_day}); "
+                                    "no new entries until tomorrow")
+    checks["desk_losses"] = True
+
     if book.trades_today >= risk.max_trades_per_day:
         return block("max_trades", f"Already {book.trades_today} trades today (max {risk.max_trades_per_day})")
     checks["max_trades"] = True
@@ -135,6 +141,13 @@ def evaluate(
     if any(p.symbol == trade.symbol for p in book.open_positions):
         return block("duplicate", f"Already holding {trade.symbol}")
     checks["duplicate"] = True
+
+    group = trade.group or sector_of(trade.symbol)
+    in_group = [p.symbol for p in book.open_positions if (p.group or sector_of(p.symbol)) == group]
+    if len(in_group) >= risk.max_positions_per_group:
+        return block("group_position", f"Already holding {', '.join(in_group)} in group '{group}' "
+                                       f"(max {risk.max_positions_per_group} open per group)")
+    checks["group_position"] = True
 
     # ---- size caps (reduce, never increase) -------------------------------
     qty = trade.qty
@@ -167,7 +180,6 @@ def evaluate(
             "Symbol notional cap allows {limit} {unit}")
         group_pct = risk.max_sector_exposure_pct
 
-    group = trade.group or sector_of(trade.symbol)
     used = sum(p.notional for p in book.open_positions if (p.group or sector_of(p.symbol)) == group)
     room = book.capital * group_pct / 100 - used
     cap("sector_exposure", max(0, math.floor(room / unit_notional)), f"Group '{group}' cap allows {{limit}} {{unit}}")

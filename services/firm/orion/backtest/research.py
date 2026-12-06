@@ -28,7 +28,7 @@ class Variant:
     name: str
     setup: str
     timeframe: str
-    window: str  # "day" or "evening"
+    window: str  # "day", "evening" or "usopen" (see WINDOW_OPEN)
     stop_atr: float | None  # None: the setup's own (structure setups place the stop beyond the structure)
     target_r: float | None
     exit: str = "fixed"
@@ -42,7 +42,15 @@ CONTEXTS: dict[str, dict] = {
     "index": {"index_filter": True},
     "rs": {"index_filter": True, "relative_strength": True},
     "range": {"reversion_range_only": True},
+    # The instrument's own context (no index needed; for MCX and other non-equity desks).
+    "htf": {"htf_gate": True},
+    "day": {"day_trend_filter": True},
+    "vol": {"vol_band_filter": True},
+    "htfday": {"htf_gate": True, "day_trend_filter": True},
+    "all": {"htf_gate": True, "day_trend_filter": True, "vol_band_filter": True},
 }
+INDEX_CONTEXTS = ("index", "rs", "range")
+WINDOW_OPEN = {"evening": "17:00", "usopen": "20:00"}
 REVERSION_STRETCH = (1.5, 2.0, 2.5)
 
 
@@ -159,19 +167,21 @@ def apply(snap: Snapshot, desk_key: str, v: Variant) -> Snapshot:
     desk = desk.model_copy(update={
         "setups": [v.setup], "timeframe": v.timeframe, "htf_timeframe": htf,
         "stop_atr": v.stop_atr, "target_r": 5.0 if far else v.target_r,
-        # Evening: MCX is most active after the US open; the ORB range then forms at 17:00.
-        "session_open": "17:00" if v.window == "evening" else desk.session_open,
+        # Evening: MCX is most active after the US open; the ORB range then forms at 17:00. "usopen": the range
+        # forms at the US cash open (20:00 IST while the US is on standard time, Nov-Mar).
+        "session_open": WINDOW_OPEN.get(v.window, desk.session_open),
         **{f: None for f in _EXIT_FIELDS}, **exit_cfg,
     })
     desk = desk.model_copy(update={**CONTEXTS[v.context], "market_index": desk.market_index or
-                                   ("NIFTY" if v.context != "none" else None)})
+                                   ("NIFTY" if v.context in INDEX_CONTEXTS else None)})
     setups = dict(snap.setups)
     if v.setup_params:
         setups[v.setup] = setups[v.setup].model_copy(update=dict(v.setup_params))
     if far and v.setup in STRUCTURE_SETUPS:  # let the trail run instead of stopping at the next level
         setups[v.setup] = setups[v.setup].model_copy(update={"structure_target": False})
     if v.setup == "orb":
-        setups["orb"] = setups["orb"].model_copy(update={"valid_until": "21:00" if v.window == "evening" else "13:00"})
+        until = {"evening": "21:00", "usopen": "22:30"}.get(v.window, "13:00")
+        setups["orb"] = setups["orb"].model_copy(update={"valid_until": until})
     scoring = snap.scoring.model_copy(update={"strict_threshold": snap.scoring.score_threshold})
     return replace(snap, desks={**snap.desks, desk_key: desk}, setups=setups, scoring=scoring)
 
@@ -282,7 +292,7 @@ def main() -> None:
     ap.add_argument("--train", type=float, default=0.6, help="Share of sessions used for training (by date).")
     ap.add_argument("--timeframes", help="Comma-separated, e.g. 1m,5m,15m (default: 5m,15m plus 1h).")
     ap.add_argument("--setups", help="Comma-separated setup keys (default: ema_pullback,orb).")
-    ap.add_argument("--windows", help="Comma-separated: day,evening (default: both).")
+    ap.add_argument("--windows", help="Comma-separated: day,evening,usopen (default: day,evening).")
     ap.add_argument("--exits", help=f"Comma-separated exit styles: {','.join(EXITS)} (default: fixed).")
     ap.add_argument("--contexts", help=f"Comma-separated market-context filters: {','.join(CONTEXTS)} (default: none).")
     ap.add_argument("--no-fetch", action="store_true", help="Stock desk: use the candles already stored.")

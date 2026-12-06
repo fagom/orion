@@ -83,3 +83,10 @@ def test_partial_exit_and_exit_state_persist(clean_engine):
     assert part.qty == 2 and part.exit_reason == "partial" and float(part.net_pnl) == 1240 and str(part.decision_id) == str(dec)
     book = ledger.book_state(SESSION, 1_000_000, "opt")
     assert book.trades_today == 1 and book.realized_pnl_today == 1240
+    assert book.losses_today == 0  # the trade is still open: a booked partial is not a closed trade
+
+    # The rest stops out for more than the partial made: one losing trade, counted once.
+    ledger.close_position(pid, closed_at=at(10, 30), exit_price=88, exit_reason="stop", gross_pnl=-1560,
+                          charges=60, net_pnl=-1620)
+    assert ledger.book_state(SESSION, 1_000_000, "opt").losses_today == 1
+    assert ledger.book_state(SESSION, 1_000_000, "other-desk").losses_today == 0

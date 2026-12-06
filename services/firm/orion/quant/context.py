@@ -70,5 +70,34 @@ def rs_allowed(stock_change_pct: float, index_change_pct: float, side: str) -> b
     return stock_change_pct > index_change_pct if side == "BUY" else stock_change_pct < index_change_pct
 
 
-__all__ = ["IndexState", "day_change_pct", "index_state", "rs_allowed", "session_vwap", "today", "trend_allowed",
-           "datetime"]
+def prior_close(bars: pd.DataFrame) -> float | None:
+    """Close of the last bar before today's session, or None without a previous session."""
+    if bars.empty:
+        return None
+    before = bars[bars.index.date < bars.index[-1].date()]
+    return float(before["close"].iloc[-1]) if not before.empty else None
+
+
+def day_trend_allowed(bars: pd.DataFrame, side: str) -> bool:
+    """Buy only above the previous session's close, short only below it (False without one)."""
+    pc = prior_close(bars)
+    if pc is None:
+        return False
+    c = float(bars["close"].iloc[-1])
+    return c > pc if side == "BUY" else c < pc
+
+
+def vol_percentile(bars: pd.DataFrame, period: int = 14) -> float | None:
+    """Where the latest ATR% (ATR / close) ranks among the loaded bars, 0-100. None with too little history."""
+    from orion.quant.indicators import atr
+
+    if len(bars) < period * 5:
+        return None
+    pct = (atr(bars, period) / bars["close"]).dropna()
+    if len(pct) < period * 4:
+        return None
+    return float((pct < pct.iloc[-1]).mean() * 100)
+
+
+__all__ = ["IndexState", "day_change_pct", "day_trend_allowed", "index_state", "prior_close", "rs_allowed",
+           "session_vwap", "today", "trend_allowed", "vol_percentile", "datetime"]

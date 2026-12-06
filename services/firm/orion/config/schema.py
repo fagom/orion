@@ -88,6 +88,17 @@ class RiskConfig(ConfigModel):
     max_trades_per_day: int = param(
         12, label="Max trades per day", section="Kill switches", ge=1, le=100, risk="increase", tunable=True,
     )
+    max_losses_per_desk_day: int = param(
+        2, label="Max losing trades per desk per day", help="A desk takes no new entries for the rest of the "
+        "session once this many of its trades have closed at a loss.", section="Kill switches", ge=1, le=50,
+        risk="increase",
+    )
+    max_positions_per_group: int = param(
+        2, label="Max open positions per group", help="Open positions allowed at once in one sector or contract "
+        "group (energy, precious metals, index, ...). Correlated positions tend to stop out together, but on MCX "
+        "(Oct 19 - Dec 1) a limit of 1 cut more winners than losers.",
+        section="Exposure", ge=1, le=20, risk="increase",
+    )
     no_trade_after_open_min: int = param(
         5, label="No entries after open for", section="Time windows", unit="min", ge=0, le=60, risk="decrease",
         tunable=True,
@@ -383,6 +394,19 @@ class DeskConfig(ConfigModel):
     reversion_range_only: bool = param(
         False, label="Reversion on range days only", help="Mean-reversion setups only while the index is inside its "
         "opening range.", section="Market context", widget="toggle",
+    )
+    htf_gate: bool = param(
+        False, label="Require higher-timeframe agreement", help="Trend setups only when the higher timeframe "
+        "trends the same way (otherwise HTF only weighs into the score).", section="Own trend filters",
+        widget="toggle",
+    )
+    day_trend_filter: bool = param(
+        False, label="Trade with the day", help="Trend setups buy only above the previous session's close and "
+        "short only below it.", section="Own trend filters", widget="toggle",
+    )
+    vol_band_filter: bool = param(
+        False, label="Skip extreme volatility", help="No entries while ATR (as % of price) is in the bottom or top "
+        "fifth of the history loaded for the scan.", section="Own trend filters", widget="toggle",
     )
     index_or_minutes: int = param(30, label="Index opening range", section="Market context", unit="min", ge=5,
                                   le=120)

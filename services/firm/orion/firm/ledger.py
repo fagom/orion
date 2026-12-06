@@ -181,8 +181,13 @@ class MemoryLedger:
         realized = sum(p.net_pnl or 0 for p in today if p.closed_at is not None)
         last_entry = max((p.opened_at for p in today), default=None)
         trades = len({p.decision_id or p.id for p in today})  # a partial exit is not a new trade
+        by_trade: dict[str, list[PositionRow]] = {}
+        for p in today:
+            by_trade.setdefault(p.decision_id or p.id, []).append(p)
+        losses = sum(1 for rows in by_trade.values()
+                     if all(r.closed_at is not None for r in rows) and sum(r.net_pnl or 0 for r in rows) < 0)
         return BookState(capital, [p.as_open(group_of) for p in self.open_positions(desk_key)], realized,
-                         trades, last_entry)
+                         trades, last_entry, losses)
 
 
 class DbLedger:
@@ -395,15 +400,24 @@ class DbLedger:
             row = c.execute(
                 text(
                     """
-                    select coalesce(sum(net_pnl) filter (where closed_at is not null), 0) as realized,
-                           count(distinct coalesce(decision_id, id)) as trades, max(opened_at) as last_entry
-                    from positions
-                    where mode = :m and book = 'intraday' and (opened_at at time zone 'Asia/Kolkata')::date = :d
-                      and (cast(:desk as text) is null or desk_key = :desk)
+                    with today as (
+                        select * from positions
+                        where mode = :m and book = 'intraday'
+                          and (opened_at at time zone 'Asia/Kolkata')::date = :d
+                          and (cast(:desk as text) is null or desk_key = :desk)
+                    ), trades as (  -- a partial exit is part of its trade, not a trade of its own
+                        select bool_and(closed_at is not null) as closed, coalesce(sum(net_pnl), 0) as net
+                        from today group by coalesce(decision_id, id)
+                    )
+                    select (select coalesce(sum(net_pnl) filter (where closed_at is not null), 0) from today)
+                               as realized,
+                           (select count(*) from trades) as trades,
+                           (select max(opened_at) from today) as last_entry,
+                           (select count(*) from trades where closed and net < 0) as losses
                     """
                 ),
                 {"m": self.mode, "d": day, "desk": desk_key},
             ).one()
         last_entry = row.last_entry.astimezone(IST) if row.last_entry else None
         return BookState(capital, [p.as_open(group_of) for p in self.open_positions(desk_key)], float(row.realized),
-                         int(row.trades), last_entry)
+                         int(row.trades), last_entry, int(row.losses))

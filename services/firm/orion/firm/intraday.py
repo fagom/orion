@@ -28,7 +28,8 @@ from orion.firm.review import ReviewContext, Reviewer, ReviewStep
 from orion.firm.trace import ScanTrace
 from orion.paper.charges import round_trip
 from orion.config.schema import REVERSION_SETUPS
-from orion.quant.context import day_change_pct, index_state, rs_allowed, trend_allowed
+from orion.quant.context import (day_change_pct, day_trend_allowed, index_state, prior_close, rs_allowed,
+                                 trend_allowed, vol_percentile)
 from orion.quant.regime import htf_alignment, read_regime, regime_fit, reversion_fit
 from orion.quant.scoring import score, size, too_small_reason
 from orion.quant.setups import Candidate, detect
@@ -263,6 +264,22 @@ class IntradayEngine:
                                                "index_change_pct": round(ctx.day_change_pct, 2),
                                                "stock_change_pct": round(stock_chg, 2)})
             align = 50.0 if reverting else htf_alignment(htf_bars, cand.side)
+            if not reverting and desk.htf_gate and align < 100:
+                tr.step("filter", "reject", f"{setup_key} {cand.side}: {desk.htf_timeframe} trend does not agree",
+                        symbol=name, setup=setup_key)
+                continue
+            if not reverting and desk.day_trend_filter and not day_trend_allowed(bars, cand.side):
+                pc = prior_close(bars)
+                tr.step("filter", "reject", f"{setup_key} {cand.side}: against the day (previous close "
+                                            f"{_r(pc) if pc is not None else 'unknown'})", symbol=name, setup=setup_key)
+                continue
+            if desk.vol_band_filter:
+                vp = vol_percentile(bars)
+                if vp is not None and not 20 <= vp <= 80:
+                    tr.step("filter", "reject", f"{setup_key}: volatility at the {vp:.0f}th percentile "
+                                                "(trades only between 20 and 80)", symbol=name, setup=setup_key)
+                    continue
+                cand = dc_replace(cand, features={**cand.features, "vol_pctile": _r(vp) if vp is not None else None})
             fit = reversion_fit(reg.regime, cand.side) if reverting else regime_fit(reg.regime, cand.side)
             sc = score(snap.scoring, setup_quality=cand.quality, regime_fit=fit, htf_alignment=align)
             passed = sc.total >= snap.scoring.score_threshold

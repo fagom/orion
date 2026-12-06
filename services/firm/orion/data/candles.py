@@ -99,14 +99,18 @@ class CandleStore:
                          session_open: str = "09:15") -> pd.DataFrame:
         """Recorded bars for `interval`, or ones resampled from the finest recorded interval below it."""
         bars = self.load(symbol, exchange, interval, start, end)
-        if not bars.empty:
-            return bars
         target = INTERVAL_MINUTES[interval]
         for finer in ("5m", "1m"):
             if INTERVAL_MINUTES[finer] < target:
                 base = self.load(symbol, exchange, finer, start, end)
-                if not base.empty:
+                if base.empty:
+                    continue
+                # Stored bars of this interval can be a stale partial copy (an older fetch): when the finer
+                # recording reaches further back or forward, resample it rather than lose those sessions.
+                step = pd.Timedelta(minutes=target)
+                if bars.empty or base.index[0] < bars.index[0] - step or base.index[-1] >= bars.index[-1] + step:
                     return resample(base, interval, session_open)
+                return bars
         return bars
 
 

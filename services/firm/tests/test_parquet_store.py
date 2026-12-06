@@ -38,6 +38,22 @@ def test_symbols_and_resample(tmp_path):
     assert len(five) == 6 and five["high"].iloc[0] == 105
 
 
+
+def test_stale_stored_interval_is_replaced_by_resampled_finer_bars(tmp_path):
+    s = CandleStore(root=str(tmp_path))
+    t0 = datetime(2026, 12, 1, 9, 15, tzinfo=IST)
+    s.upsert("GOLDM05JAN27FUT", "MCX", "1m", bars(t0, 60))        # one hour of 1m
+    s.upsert("GOLDM05JAN27FUT", "MCX", "15m", bars(t0, 2))        # an old partial 15m copy
+    fifteen = s.load_or_resample("GOLDM05JAN27FUT", "MCX", "15m", t0, t0 + timedelta(hours=2))
+    assert len(fifteen) == 4 and fifteen.index[-1] == t0 + timedelta(minutes=45)
+    # A complete stored copy is used as is.
+    s.upsert("SILVERM26FEB27FUT", "MCX", "1m", bars(t0, 60))
+    full = bars(t0, 4, base=900)
+    full.index = pd.DatetimeIndex([t0 + timedelta(minutes=15 * i) for i in range(4)])
+    s.upsert("SILVERM26FEB27FUT", "MCX", "15m", full)
+    again = s.load_or_resample("SILVERM26FEB27FUT", "MCX", "15m", t0, t0 + timedelta(hours=2))
+    assert len(again) == 4 and again["close"].iloc[0] == 900
+
 def test_old_chain_snapshots_move_to_parquet(clean_engine, tmp_path, monkeypatch):
     import json
     from sqlalchemy import text

@@ -120,7 +120,7 @@ def test_mcx_position_squares_off_at_the_desk_time_not_1515():
     assert p.exit_reason == "square_off" and p.closed_at == at(23, 15)
 
 
-def test_agent_reduce_on_a_single_lot_is_a_veto_not_a_gate_block():
+def test_agent_reduce_on_a_single_lot_is_a_labelled_reject_not_a_gate_block():
     from orion.firm.review import Reviewer
     from orion.llm.gateway import FakeAdapter, Gateway
 
@@ -134,7 +134,8 @@ def test_agent_reduce_on_a_single_lot_is_a_veto_not_a_gate_block():
                                  StaticExpiries({"CRUDEOIL": [DEC, JAN]}))
     d = next(iter(ledger.decisions.values()))
     assert report.vetoed == 1 and report.blocked == 0 and d.get("gate") is None
-    assert d["review"]["steps"][-1]["purpose"] == "sizing"
+    step = d["review"]["steps"][-1]
+    assert step["outcome"] == "reject" and "treated as reject" in step["note"]  # not a silent rounding veto
 
 
 def test_desk_overrides_change_only_that_desks_setup():

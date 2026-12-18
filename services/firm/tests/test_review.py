@@ -114,3 +114,27 @@ def test_risk_officer_explains_gate_blocks():
     r, ledger, _ = reviewer(lambda m, s, u: {"summary": "Daily loss limit reached.", "flags": []})
     step = r.explain_gate(snapshot(), ctx(), "d1", {"action": "block", "reasons": ["daily loss"]})
     assert step is not None and step.agent_key == "risk-officer" and "Daily loss" in step.note
+
+
+def one_lot_ctx(score_total=80.0):
+    from dataclasses import replace
+    return replace(ctx(score_total), proposed_qty=1, instrument="options")
+
+
+def test_single_lot_offers_only_approve_or_reject():
+    r, _, adapter = reviewer(by_model(analyst=verdict()))
+    out = r.review(snapshot(), one_lot_ctx(), "d1")
+    assert out.approved and out.multiplier == 1.0
+    call = adapter.calls[0]
+    assert call["schema"]["properties"]["action"]["enum"] == ["approve", "reject"]
+    assert "single lot" in call["user"]
+    r, _, adapter = reviewer(by_model(analyst=verdict()))
+    r.review(snapshot(), ctx(), "d1")  # 300 shares: reduce stays available
+    assert "reduce" in adapter.calls[0]["schema"]["properties"]["action"]["enum"]
+
+
+def test_off_schema_reduce_on_a_single_lot_is_a_labelled_reject():
+    r, _, _ = reviewer(by_model(analyst=verdict("reduce", 0.5)))
+    out = r.review(snapshot(), one_lot_ctx(), "d1")
+    step = out.steps[0]
+    assert not out.approved and step.outcome == "reject" and "treated as reject" in step.note

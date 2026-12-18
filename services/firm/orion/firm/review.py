@@ -57,6 +57,17 @@ VERDICT_SCHEMA: dict[str, Any] = {
     },
 }
 
+#: For a proposal of one share or lot: any reduction would round to no trade, so "reduce" is not offered and the
+#: agent must say what it means (take the trade or skip it).
+WHOLE_VERDICT_SCHEMA: dict[str, Any] = {
+    **VERDICT_SCHEMA,
+    "properties": {
+        **VERDICT_SCHEMA["properties"],
+        "action": {"type": "string", "enum": ["approve", "reject"]},
+        "size_multiplier": {"type": "number", "description": "1.0 for approve, 0.0 for reject."},
+    },
+}
+
 NOTE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -304,8 +315,15 @@ class Reviewer:
         if prior:
             user += (f"\nThe desk analyst's verdict: {prior.outcome} at size x{prior.multiplier:.2f}. "
                      f"Notes: {prior.note}")
+        whole = ctx.proposed_qty <= 1
+        if whole:
+            unit = "lot" if ctx.instrument in ("futures", "options") else "share"
+            user += (f"\n\nThe proposal is a single {unit}, which cannot be reduced: answer approve or reject. "
+                     "If a risk worries you enough that you would cut the size, decide whether it is worth taking "
+                     "at full size; if not, reject.")
         verb = "reviewing" if purpose == "review" else "deciding an escalation on"
-        run, data = self._call(snap, key, agent, decision_id, purpose, user, VERDICT_SCHEMA,
+        run, data = self._call(snap, key, agent, decision_id, purpose, user,
+                               WHOLE_VERDICT_SCHEMA if whole else VERDICT_SCHEMA,
                                label=f"{verb} {ctx.candidate.side} {ctx.candidate.symbol}")
         if data is None:
             return ReviewStep(key, purpose, "error", 0.0, run.error or "failed", run.id)
@@ -313,6 +331,9 @@ class Reviewer:
             v = Verdict.model_validate(data)
         except ValidationError as e:
             return ReviewStep(key, purpose, "error", 0.0, f"Invalid verdict: {e.errors()[0]['msg']}", run.id)
+        if whole and v.action == "reduce":  # the schema forbids it: an off-schema answer counts as a labelled reject
+            return ReviewStep(key, purpose, "reject", 0.0, "(answered reduce on a single unit, which cannot be "
+                                                           f"reduced; treated as reject) {'; '.join(v.reasons)}", run.id)
         outcome, mult, note = self._apply_authority(agent, v)
         return ReviewStep(key, purpose, outcome, mult, note, run.id)
 
@@ -337,7 +358,7 @@ class Reviewer:
 
     def _call(self, snap: Snapshot, key: str, agent: AgentConfig, decision_id: str | None, purpose: str, user: str,
               schema: dict[str, Any], label: str = "") -> tuple[AgentRunRow, dict[str, Any] | None]:
-        system = f"{agent.instructions.strip()}\n{VERDICT_RULES if schema is VERDICT_SCHEMA else ''}".strip()
+        system = f"{agent.instructions.strip()}\n{VERDICT_RULES if schema in (VERDICT_SCHEMA, WHOLE_VERDICT_SCHEMA) else ''}".strip()
         run = AgentRunRow(id=str(uuid.uuid4()), decision_id=decision_id, agent_key=key,
                           agent_version=snap.versions.get(f"agent/{key}", 0), role=agent.role, purpose=purpose,
                           provider=agent.provider, model=agent.model)

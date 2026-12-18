@@ -131,10 +131,10 @@ class FakeAdapter:
 
     def __init__(self, respond: Callable[[str, str, str], dict[str, Any]]):
         self.respond = respond
-        self.calls: list[dict[str, str]] = []
+        self.calls: list[dict[str, Any]] = []
 
     def complete_json(self, *, model, system, user, schema, effort, max_tokens) -> LlmResult:
-        self.calls.append({"model": model, "system": system, "user": user})
+        self.calls.append({"model": model, "system": system, "user": user, "schema": schema})
         data = self.respond(model, system, user)
         if isinstance(data, Exception):
             raise data

@@ -485,6 +485,8 @@ export type RecorderRun = {
   snapshots: number;
   errors: number;
   first_error: string | null;
+  /** The run's errors grouped by cause, e.g. "Broker login invalid … (20 of 20 calls)". */
+  cause: string | null;
 };
 
 export function useRecorderRuns() {

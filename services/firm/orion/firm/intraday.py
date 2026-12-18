@@ -19,9 +19,11 @@ from orion.config.schema import SETUP_KINDS
 from orion.config.snapshot import Snapshot
 from orion.data.sectors import sector_of
 from orion.data.candles import interval_delta
+from orion.data.recorder import is_stock
 from orion.firm.exits import manage
-from orion.firm.instruments import ExpirySource, OptionContract, OptionPicker, Tradable, resolve
+from orion.firm.instruments import ExpirySource, OptionContract, OptionPicker, Tradable, option_group, resolve
 from orion.firm.option_chain import ChainRow, ChainSource
+from orion.firm.stock_checks import iv_reason, pre_signal_reason, realised_vol_pct
 from orion.firm.ledger import PositionRow
 from orion.firm.market import MarketData
 from orion.firm.review import ReviewContext, Reviewer, ReviewStep
@@ -91,7 +93,7 @@ def group_of(snap: Snapshot):
     """Risk-gate grouping for an open position: equity sector, or the contract's commodity group."""
     def fn(p: PositionRow) -> str:
         if p.instrument == "options" and p.underlying:
-            return f"options:{p.underlying}"
+            return option_group(p.underlying)
         if p.instrument == "futures" and p.underlying and p.underlying.upper() in snap.contracts:
             return snap.contracts[p.underlying.upper()].group
         return sector_of(p.underlying or p.symbol)
@@ -101,7 +103,7 @@ def group_of(snap: Snapshot):
 class IntradayEngine:
     def __init__(self, ledger, market: MarketData, reviewer: Reviewer | None = None,
                  expiries: ExpirySource | None = None, option_picker: OptionPicker | None = None,
-                 on_activity=None, on_trade=None, chains: ChainSource | None = None):
+                 on_activity=None, on_trade=None, chains: ChainSource | None = None, bans=None):
         self.on_activity = on_activity  # on_activity(f"desk:{key}", text | None)
         self.on_trade = on_trade  # on_trade(event dict) after a paper entry or a full exit
 
@@ -111,6 +113,7 @@ class IntradayEngine:
         self.expiries = expiries
         self.option_picker = option_picker
         self.chains = chains  # live option chains for the Options Strategist (None: fixed-offset picking)
+        self.bans = bans  # NSE F&O ban list for stock checks (None: the check stands every stock aside)
 
     # ------------------------------------------------------------------ scan
     def scan(self, snap: Snapshot, desk_key: str, now: datetime) -> ScanResult:
@@ -212,6 +215,13 @@ class IntradayEngine:
                 + (f" to {htf_last:%d %b %H:%M}" if htf_last is not None else "") + f" ({tr.ms() - t0} ms)",
                 symbol=name, data={"interval": desk.htf_timeframe, "bars": len(htf_bars), "took_ms": tr.ms() - t0,
                                    "last_bar": htf_last.isoformat() if htf_last is not None else None})
+        stock_rv = None
+        if desk.instrument != "equity" and desk.exchange == "NFO" and is_stock(name):
+            why_not = pre_signal_reason(desk, name, bars, now.date(), self.bans)
+            if why_not:
+                tr.step("filter", "reject", f"stock check: {why_not}", symbol=name)
+                return []
+            stock_rv = realised_vol_pct(htf_bars)
         reg = read_regime(bars)
         last_bar = bars.iloc[-1]
         tr.step("regime", "info", f"{reg.regime.replace('_', ' ')}, ADX {_r(reg.adx)}, close {_r(last_bar.close)}",
@@ -233,6 +243,8 @@ class IntradayEngine:
                 tr.step("setup", "miss", f"{setup_key}: {why[-1] if why else 'no setup on this bar'}",
                         symbol=name, setup=setup_key)
                 continue
+            if stock_rv is not None:
+                cand.features["realised_vol_pct"] = round(stock_rv, 2)
             tr.step("setup", "hit", f"{setup_key} {cand.side} at {cand.entry:,.2f} (stop {cand.stop:,.2f}, "
                                     f"target {cand.target:,.2f}, quality {cand.quality:g})",
                     symbol=name, setup=setup_key, data={"side": cand.side, "entry": cand.entry, "stop": cand.stop,
@@ -322,6 +334,12 @@ class IntradayEngine:
                 rows = build_table(chains=chains, multipliers=multipliers, side=cand.side, entry=cand.entry,
                                    stop=cand.stop, target=cand.target, desk=desk, risk=snap.risk,
                                    capital=snap.desk_capital(desk_key), today=now.date())
+                if desk.exchange == "NFO" and is_stock(tradable.underlying):
+                    atm = sorted((r for r in rows if r.moneyness == "ATM" and r.iv), key=lambda r: r.expiry)
+                    why_not = iv_reason(desk, atm[0].iv if atm else None, cand.features.get("realised_vol_pct"))
+                    if why_not:
+                        steps.append(ReviewStep(None, "strike_selection", "reject", 0.0, f"Stock check: {why_not}"))
+                        return Selection(None, None, steps, context)
                 eligible = {r.symbol: r for r in rows if r.eligible}
                 choice = None
                 if allow_agent and self.reviewer is not None and eligible:
@@ -396,7 +414,7 @@ class IntradayEngine:
         option_cand = dc_replace(cand, symbol=oc.symbol, exchange=oc.exchange, side="BUY", entry=round(px, 2),
                                  stop=round(premium_stop, 2), target=round(premium_target, 2), features=features)
         option_tradable = Tradable(tradable.underlying, oc.symbol, oc.exchange, "options", oc.lot_size,
-                                   f"options:{oc.underlying}", oc.expiry)
+                                   option_group(tradable.underlying), oc.expiry)
         return option_cand, option_tradable, round(px, 2)
 
     def _record_option_skip(self, snap: Snapshot, desk_key: str, cand: Candidate, sc, regime: dict, htf: float,

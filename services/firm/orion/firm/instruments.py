@@ -5,7 +5,7 @@ contract of the named underlying (CRUDEOIL -> CRUDEOIL18DEC26FUT), rolling to
 the next month `roll_days_before_expiry` days before expiry, sized in lots with
 the contract multiplier from the contract specs.
 
-Options desks scan the index itself (NIFTY on NSE_INDEX); when a signal fires,
+Options desks scan the underlying itself (NIFTY on NSE_INDEX, RELIANCE on NSE); when a signal fires,
 an OptionPicker chooses the contract to buy: a call for long signals, a put for
 short signals, at the desk's strike offset on the nearest expiry that is not too
 close to expiry.
@@ -24,7 +24,7 @@ from orion.data.candles import CandleStore
 from orion.config.schema import DeskConfig
 from orion.config.snapshot import Snapshot
 from orion.data.openalgo_client import OpenAlgoReadClient
-from orion.data.recorder import UNDERLYINGS, expiry_date
+from orion.data.recorder import exchanges_for, expiry_date, is_stock
 from orion.data.sectors import sector_of
 
 _FUT = re.compile(r"^(?P<root>[A-Z0-9&]+?)(?P<exp>\d{2}[A-Z]{3}\d{2})FUT$")
@@ -99,6 +99,12 @@ def front_month(expiries: list[date], today: date, roll_days: int) -> date | Non
     return None
 
 
+def option_group(underlying: str) -> str:
+    """Risk-gate group for an option position: per index or commodity, and per sector for stocks, so the
+    group caps keep a stock-options book from stacking one sector (two bank stocks count as one group)."""
+    return f"options:{sector_of(underlying.upper())}" if is_stock(underlying) else f"options:{underlying}"
+
+
 def futures_symbol(root: str, expiry: date) -> str:
     return f"{root}{expiry.strftime('%d%b%y').upper()}FUT"
 
@@ -118,9 +124,13 @@ def resolve(snap: Snapshot, desk: DeskConfig, name: str, now: datetime,
             return None
         return Tradable(name, futures_symbol(name, exp), "MCX", "options", spec.multiplier, spec.group, exp)
     if desk.instrument == "options":
-        # The desk scans the index; the option contract is picked when a signal fires.
-        idx_exchange, _ = UNDERLYINGS.get(name.upper(), ("NSE_INDEX", "NFO"))
+        # The desk scans the underlying (an index or a stock); the option contract is picked when a signal fires.
+        idx_exchange, _ = exchanges_for(name)
         spec = snap.contracts.get(name.upper())
+        if spec is None and is_stock(name):
+            # Stock lot sizes change with NSE's periodic revisions: the broker's lot size is used when the option
+            # is picked, so no contract spec is needed.
+            return Tradable(name, name, idx_exchange, "options", 1.0, option_group(name))
         if spec is None:
             return None
         return Tradable(name, name, idx_exchange, "options", spec.multiplier, spec.group)
@@ -185,7 +195,7 @@ class LiveOptionPicker:
         self._expiries: dict[tuple[str, date], list[date]] = {}
 
     def pick(self, underlying, side, spot, now, desk):
-        idx_exchange, opt_exchange = UNDERLYINGS.get(underlying.upper(), ("NSE_INDEX", "NFO"))
+        idx_exchange, opt_exchange = exchanges_for(underlying)
         key = (underlying, now.date())
         if key not in self._expiries:
             rows = self.client.call("expiry", {"symbol": underlying, "exchange": opt_exchange,
@@ -225,7 +235,7 @@ class RecordedOptionPicker:
 
     def _chain(self, underlying: str) -> dict[tuple[date, str], list[float]]:
         if underlying not in self._chains:
-            _, opt_exchange = UNDERLYINGS.get(underlying.upper(), ("NSE_INDEX", "NFO"))
+            _, opt_exchange = exchanges_for(underlying)
             symbols = CandleStore(self.engine).symbols(opt_exchange, underlying)
             chain: dict[tuple[date, str], list[float]] = {}
             for sym in symbols:
@@ -236,7 +246,7 @@ class RecordedOptionPicker:
         return self._chains[underlying]
 
     def pick(self, underlying, side, spot, now, desk):
-        _, opt_exchange = UNDERLYINGS.get(underlying.upper(), ("NSE_INDEX", "NFO"))
+        _, opt_exchange = exchanges_for(underlying)
         otype = option_type_for(side)
         chain = self._chain(underlying)
         exp = pick_expiry([e for e, t in chain if t == otype], now.date(), desk.option_min_days_to_expiry)

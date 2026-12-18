@@ -71,10 +71,14 @@ class ReplayReport:
 
 def run_session(snap: Snapshot, desk_key: str, session: date, market: ReplayMarket,
                 reviewer_factory=None, expiries: ExpirySource | None = None,
-                option_picker: OptionPicker | None = None) -> tuple[ReplayReport, MemoryLedger]:
+                option_picker: OptionPicker | None = None, bans=None) -> tuple[ReplayReport, MemoryLedger]:
+    from orion.firm.stock_checks import StaticBans
+
     ledger = MemoryLedger(mode="replay")
     reviewer = reviewer_factory(ledger) if reviewer_factory else None
-    engine = IntradayEngine(ledger, market, reviewer, expiries, option_picker)
+    # Past F&O ban lists are not kept, so replays assume no stock was banned unless a list is given.
+    engine = IntradayEngine(ledger, market, reviewer, expiries, option_picker,
+                            bans=bans if bans is not None else StaticBans(set()))
     desk = snap.desks[desk_key]
     ses = snap.session(desk_key)
     step = interval_delta(desk.timeframe)
@@ -172,7 +176,7 @@ def load_recorded_futures(engine, snap: Snapshot, desk_key: str, session: date,
 def recorded_options_market(engine, snap: Snapshot, desk_key: str, session: date,
                             warmup_days: int) -> tuple[ReplayMarket, RecordedOptionPicker]:
     """Index bars for the desk's underlyings, and option bars loaded on demand when a strike is picked."""
-    from orion.data.recorder import UNDERLYINGS
+    from orion.data.recorder import exchanges_for
 
     desk = snap.desks[desk_key]
     candles = CandleStore(engine)
@@ -181,7 +185,7 @@ def recorded_options_market(engine, snap: Snapshot, desk_key: str, session: date
     anchor = desk.session_open or snap.firm.market_open
     bars: dict[tuple[str, str], pd.DataFrame] = {}
     for name in desk.watchlist:
-        idx_exchange, _ = UNDERLYINGS.get(name.upper(), ("NSE_INDEX", "NFO"))
+        idx_exchange, _ = exchanges_for(name)
         for iv in {desk.timeframe, desk.htf_timeframe}:
             bars[(name, iv)] = candles.load_or_resample(name, idx_exchange, iv, start, end, session_open=anchor)
 

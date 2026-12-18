@@ -20,7 +20,7 @@ from typing import Any, Protocol
 
 from orion.config.schema import DeskConfig, RiskConfig
 from orion.data.openalgo_client import OpenAlgoReadClient
-from orion.data.recorder import MCX_MINIS, UNDERLYINGS, compact_expiry, expiry_date
+from orion.data.recorder import MCX_MINIS, compact_expiry, exchanges_for, expiry_date
 from orion.firm.instruments import option_type_for, pick_expiry
 
 HOLD_DAYS = 0.5          # decay charged to an intraday hold
@@ -106,14 +106,14 @@ class LiveChainSource:
     def expiries(self, root, today):
         key = (root, today)
         if key not in self._expiries:
-            _, opt_exchange = UNDERLYINGS.get(root.upper(), ("NSE_INDEX", "NFO"))
+            _, opt_exchange = exchanges_for(root)
             rows = self.client.call("expiry", {"symbol": root, "exchange": opt_exchange,
                                                "instrumenttype": "options"}) or []
             self._expiries[key] = sorted(expiry_date(r) for r in rows)
         return self._expiries[key]
 
     def chain(self, root, expiry, strikes_each_side):
-        idx_exchange, _ = UNDERLYINGS.get(root.upper(), ("NSE_INDEX", "NFO"))
+        idx_exchange, _ = exchanges_for(root)
         data = self.client.call("optionchain", {
             "underlying": root, "exchange": idx_exchange,
             "expiry_date": compact_expiry(expiry.strftime("%d-%b-%y").upper()),
@@ -174,7 +174,7 @@ def build_table(*, chains: list[tuple[str, date, dict]], multipliers: dict[str, 
             decay = abs(theta) * HOLD_DAYS
             risk_pts = min(delta * adverse, px * desk.option_max_premium_loss_pct / 100) + decay
             row = ChainRow(
-                symbol=leg["symbol"], root=root, exchange=UNDERLYINGS.get(root, ("", "NFO"))[1], expiry=expiry,
+                symbol=leg["symbol"], root=root, exchange=exchanges_for(root)[1], expiry=expiry,
                 days_to_expiry=(expiry - today).days, strike=strike, option_type=otype, moneyness=label,
                 mini=root in MCX_MINIS.values(), ltp=ltp, bid=bid, ask=ask,
                 spread_pct=round((ask - bid) / ltp * 100, 2) if ltp > 0 and ask > 0 and bid > 0 else None,

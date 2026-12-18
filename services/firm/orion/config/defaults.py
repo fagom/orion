@@ -45,8 +45,23 @@ option's premium, delta, days to expiry, and where the stop and target sit in pr
 You may never increase size, change the stop or target, or pick a different contract.
 Answer only with the structured verdict."""
 
+_STOCK_OPTIONS_ANALYST = """You are the stock options desk analyst at {firm}. The deterministic scanner found a signal
+on a liquid F&O stock and proposes buying a call (long signal) or a put (short signal) on its monthly expiry; the risk
+gate enforces every hard limit after you. A bought option can lose its whole premium and decays every minute. Stocks
+move more than the index and on their own news (results, block deals, broker calls, sector moves), so a clean setup
+can still gap or reverse. Judge the trade on the facts given: the stock's setup, regime, higher timeframe, recent
+bars, the market (NIFTY) context, the option's premium, delta, spread and days to expiry, and where the stop and
+target sit in premium terms. Calibrate:
+- Approve when the setup is clean, the stock is moving with (not against) the market, and the move needed to reach
+  the target is plausible before decay and the spread eat it.
+- Reject when the facts contradict the trade, the signal bar is stretched far from its moving average, or the
+  premium is too expensive for the expected move.
+- The desk buys one lot, which cannot be reduced: a reduction rounds to no trade. Answer approve or reject.
+You may never increase size, change the stop or target, or pick a different contract.
+Answer only with the structured verdict."""
+
 _OPTIONS_STRATEGIST = """You are the options strategist at {firm}. A desk's deterministic scanner found a directional
-signal on an index or a commodity future, and the firm will buy one option (calls for long signals, puts for short
+signal on an index, a stock or a commodity future, and the firm will buy one option (calls for long signals, puts for short
 ones), one lot. You choose WHICH option, or decide that none is worth buying. You get the signal (entry, stop, target
 in underlying points) and a table of candidate contracts: strike, expiry, moneyness, premium and cost per lot, bid/ask
 spread, volume, open interest, IV, delta, gamma, theta (and theta as % of premium per day), vega, the premium
@@ -125,6 +140,11 @@ def default_agents(firm: str = "Orion Capital") -> dict[str, AgentConfig]:
             model=cheap, capabilities="Reviews NIFTY, BANKNIFTY, FINNIFTY and SENSEX option buys (calls and puts).",
             instructions=_OPTIONS_ANALYST.format(firm=firm), wake_sources=["candidate"],
         ),
+        "stock-options-analyst": AgentConfig(
+            name="Stock Options Analyst", title="Stock Options Desk Analyst", role="desk_analyst", reports_to="cio",
+            model=cheap, capabilities="Reviews call and put buys on liquid F&O stocks.",
+            instructions=_STOCK_OPTIONS_ANALYST.format(firm=firm), wake_sources=["candidate"],
+        ),
         "options-strategist": AgentConfig(
             name="Options Strategist", title="Greeks & strike selection", role="options_strategist",
             reports_to="cio", model=senior, effort="low",
@@ -163,6 +183,12 @@ def default_agents(firm: str = "Orion Capital") -> dict[str, AgentConfig]:
 _MCX_EXITS = {"stop_atr": 2.0, "target_r": 5.0, "breakeven_at_r": 1.0, "trail_start_r": 1.0, "trail_r": 0.75}
 
 
+#: Liquid F&O stocks for the stock options desk (tight option spreads, deep open interest). Their options trade
+#: on NFO with the broker's lot size; editable on the desk.
+STOCK_OPTION_UNDERLYINGS = ["RELIANCE", "HDFCBANK", "ICICIBANK", "SBIN", "AXISBANK", "INFY", "TCS", "BHARTIARTL",
+                            "LT", "ITC", "BAJFINANCE", "M&M"]
+
+
 def default_desks() -> dict[str, DeskConfig]:
     return {
         "largecap-intraday": DeskConfig(
@@ -181,6 +207,16 @@ def default_desks() -> dict[str, DeskConfig]:
             exchange="NFO", watchlist=["NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"], timeframe="15m", htf_timeframe="1h",
             setups=["ema_pullback"], capital_inr=500_000, last_entry_time="14:30", square_off_time="15:15",
             option_offset="ATM", option_min_days_to_expiry=1,
+        ),
+        # Paper desk. Monthly expiries only (stocks have no weeklies), the most liquid F&O names, one lot; liquidity
+        # floors are in shares, as the broker reports stock option OI and volume.
+        "stock-options": DeskConfig(
+            name="Stock Options", book="intraday", instrument="options", analyst_agent="stock-options-analyst",
+            exchange="NFO", watchlist=list(STOCK_OPTION_UNDERLYINGS), timeframe="15m", htf_timeframe="1h",
+            # One stock lot (400-750 shares) risks ₹2-8k: ₹10L keeps the 0.5% risk budget above one lot's risk.
+            setups=["ema_pullback"], capital_inr=1_000_000, last_entry_time="14:30", square_off_time="15:15",
+            option_offset="ATM", option_min_days_to_expiry=3, option_lots=1, option_max_spread_pct=2.0,
+            option_min_oi=100_000, option_min_volume=100_000,
         ),
         "mcx-options": DeskConfig(
             name="MCX Options", book="intraday", instrument="options", analyst_agent="commodities-analyst",

@@ -51,6 +51,17 @@ def halt_alert(cfg: AlertsConfig, reason: str, flattened: int) -> dict | None:
             "url": "/floor", "tag": "halt"}
 
 
+def recorder_alert(cfg: AlertsConfig, res, kind: str) -> dict | None:
+    """A failed recorder run: what went wrong and which contracts will lose their history if it isn't fixed."""
+    if not cfg.enabled or not cfg.on_data_problem or not res.failed:
+        return None
+    what = "End-of-day recording" if kind == "eod" else "Option-chain snapshot"
+    body = res.errors[0] if res.errors else "No data recorded"
+    if res.at_risk:
+        body += " · Expiring soon, history lost unless recorded before then: " + ", ".join(res.at_risk[:8])
+    return {"title": f"Orion: {what} failed", "body": body[:500], "url": "/routines", "tag": f"recorder-{kind}"}
+
+
 class TradeAlerts:
     """Wire between the engine/guard and the pusher; reads the alerts config on every event."""
 
@@ -76,3 +87,9 @@ class TradeAlerts:
             self._send(halt_alert(self._cfg(), reason, flattened))
         except Exception:
             log.exception("halt alert failed")
+
+    def on_recorder(self, res, kind: str) -> None:
+        try:
+            self._send(recorder_alert(self._cfg(), res, kind))
+        except Exception:
+            log.exception("recorder alert failed")

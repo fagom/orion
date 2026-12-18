@@ -35,6 +35,7 @@ from orion.firm.ledger import DbLedger
 from orion.firm.option_chain import LiveChainSource
 from orion.firm.market import OpenAlgoMarket
 from orion.firm.review import Reviewer
+from orion.firm.stock_checks import NseBanList
 from orion.notify.alerts import TradeAlerts
 from orion.notify.push import Pusher
 from orion.llm.gateway import AnthropicAdapter, Gateway
@@ -152,10 +153,11 @@ class FirmRunner:
         self.firm = IntradayEngine(self.ledger, OpenAlgoMarket(self.client, CandleStore(self.engine)),
                                    self.reviewer, LiveExpiries(self.client), LiveOptionPicker(self.client),
                                    on_activity=self.status.set_activity, on_trade=self.alerts.on_trade,
-                                   chains=LiveChainSource(self.client, self.engine))
+                                   chains=LiveChainSource(self.client, self.engine), bans=NseBanList())
         self.guard = AccountGuard(self.client, self.ledger, self.engine)
         self.holidays = Holidays(self.client)
         self._journaled: set[tuple[date, str]] = set()
+        self._chain_alerted: date | None = None
         self.longterm = LongTermDesk(self.engine, self.client, self.reviewer)
         self._lt_thread: threading.Thread | None = None
         self._last_lt_fill = datetime.min.replace(tzinfo=IST)
@@ -199,7 +201,7 @@ class FirmRunner:
         # 1. data recorder (expired contracts vanish from the broker overnight)
         if rec_cfg.enabled and recording_due(now, rec_cfg.eod_time, self._last_eod()):
             rec = Recorder(self.client, self.engine, rec_cfg)
-            rec.record_eod(now.date())
+            self.alerts.on_recorder(rec.record_eod(now.date()), "eod")
             rec.archive_chains(now)
             self.status.last_record_at = now
             self._prune_traces()
@@ -224,7 +226,7 @@ class FirmRunner:
             slot = chain_slot(nse_open, now, rec_cfg.chain_snapshot_min)
             if self._chain_slot is None or self._chain_slot < slot:
                 self._chain_slot = slot
-                Recorder(self.client, self.engine, rec_cfg).snapshot_chains()
+                self._chain_alert(Recorder(self.client, self.engine, rec_cfg).snapshot_chains(), now)
         mcx_open = datetime.combine(now.date(), _hhmm(MCX_OPTIONS_OPEN), IST)
         mcx_close = datetime.combine(now.date(), _hhmm(MCX_OPTIONS_CLOSE), IST)
         if (rec_cfg.enabled and rec_cfg.chain_snapshot_min > 0 and rec_cfg.mcx_option_underlyings
@@ -232,7 +234,7 @@ class FirmRunner:
             slot = chain_slot(mcx_open, now, rec_cfg.chain_snapshot_min)
             if self._mcx_chain_slot is None or self._mcx_chain_slot < slot:
                 self._mcx_chain_slot = slot
-                Recorder(self.client, self.engine, rec_cfg).snapshot_chains(mcx=True)
+                self._chain_alert(Recorder(self.client, self.engine, rec_cfg).snapshot_chains(mcx=True), now)
 
         # 2a. long-term desk: weekly rebalance in its own thread; fills and marks during NSE hours
         lt_cfg = LongTermConfig.model_validate(self.store.get("longterm").data)
@@ -348,6 +350,12 @@ class FirmRunner:
                                "and started_at < now() - make_interval(days => :d)"), {"d": keep_days})
         except Exception:
             log.exception("Could not prune old scan traces")
+
+    def _chain_alert(self, res, now: datetime) -> None:
+        """Chain snapshots run every few minutes: alert on the first failed one of the day only."""
+        if res.failed and self._chain_alerted != now.date():
+            self._chain_alerted = now.date()
+            self.alerts.on_recorder(res, "chain")
 
     def _last_eod(self) -> datetime | None:
         with self.engine.connect() as c:

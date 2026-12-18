@@ -435,8 +435,16 @@ function RecorderRuns() {
                 ? `${r.contracts} contracts · ${r.bars.toLocaleString("en-IN")} bars · ${r.snapshots} chains`
                 : `${r.snapshots} ${r.snapshots === 1 ? "chain" : "chains"} (all strikes: price, OI, IV, Greeks)`}
             </td>
-            <td className="max-w-md truncate pl-4 text-xs">
-              {!r.finished_at ? "running" : r.errors ? <span className="text-destructive">{r.errors} errors · {r.first_error}</span> : "ok"}
+            <td className="max-w-md truncate pl-4 text-xs" title={r.first_error ?? undefined}>
+              {!r.finished_at ? (
+                "running"
+              ) : r.errors ? (
+                <span className="text-destructive">{r.cause ?? `${r.errors} errors · ${r.first_error}`}</span>
+              ) : r.kind === "eod" && r.bars === 0 && r.contracts > 0 ? (
+                <span className="text-destructive">No candles recorded</span>
+              ) : (
+                "ok"
+              )}
             </td>
           </tr>
         ))}

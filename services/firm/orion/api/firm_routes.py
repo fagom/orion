@@ -456,11 +456,17 @@ def router() -> APIRouter:
 
     @r.get("/recorder-runs")
     def recorder_runs(request: Request, limit: int = Query(30, ge=1, le=500)):
-        return _rows(request, """
-            select id, kind, started_at, finished_at, contracts, bars, snapshots, jsonb_array_length(errors) as errors,
-                   errors->>0 as first_error
+        from orion.data.recorder import cause
+        rows = _rows(request, """
+            select id, kind, started_at, finished_at, contracts, bars, snapshots, errors as error_list
             from recorder_runs order by started_at desc limit :limit
         """, {"limit": limit})
+        for r in rows:
+            errs = r.pop("error_list") or []
+            r["errors"] = len(errs)
+            r["first_error"] = errs[0] if errs else None
+            r["cause"] = cause(errs)  # grouped: "Broker login invalid ... (20 of 20 calls)"
+        return rows
 
     @r.get("/costs")
     def costs(request: Request):
@@ -536,10 +542,12 @@ def router() -> APIRouter:
             with OpenAlgoReadClient() as client:
                 from orion.firm.instruments import LiveExpiries, LiveOptionPicker
                 from orion.firm.option_chain import LiveChainSource
+                from orion.firm.stock_checks import NseBanList
 
                 engine = IntradayEngine(ledger, OpenAlgoMarket(client), build_reviewer(ledger),
                                         LiveExpiries(client), LiveOptionPicker(client),
-                                        chains=LiveChainSource(client, request.app.state.engine))
+                                        chains=LiveChainSource(client, request.app.state.engine),
+                                        bans=NseBanList())
                 res = engine.scan(snap, desk_key, datetime.now(IST))
         except OpenAlgoError as e:
             raise HTTPException(502, str(e)) from None

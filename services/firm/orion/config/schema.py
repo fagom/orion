@@ -451,11 +451,45 @@ class DeskConfig(ConfigModel):
     option_min_oi: int = param(50, label="Min open interest", section="Options", unit="contracts", ge=0, le=1_000_000)
     option_min_volume: int = param(100, label="Min volume today", section="Options", unit="contracts", ge=0,
                                    le=10_000_000)
+    fo_ban_check: bool = param(
+        True, label="Skip F&O-banned stocks", help="Stocks only: no entries in a stock in NSE's F&O ban period "
+        "(NSE's daily list). If today's list cannot be fetched, the desk stands aside.", section="Stock checks",
+        widget="toggle",
+    )
+    event_blackouts: list[str] = param(
+        default_factory=list, label="Event blackouts", help="Stocks only: 'SYMBOL YYYY-MM-DD' per event (results, "
+        "AGM). No entries the day before, of and after.", section="Stock checks",
+    )
+    max_open_gap_pct: float | None = param(
+        3.0, label="Max opening gap", help="Stocks only: skip a stock that opened further than this from "
+        "yesterday's close (usually results or news). Empty: off.", section="Stock checks", unit="%", ge=0.5,
+        le=20, step=0.5, risk="increase",
+    )
+    max_iv_to_rv: float | None = param(
+        1.6, label="Max IV vs realised volatility", help="Stock options only: skip when the ATM option's IV is more "
+        "than this multiple of the stock's realised volatility (an event, often results, is priced in and IV "
+        "collapses after it). Empty: off.", section="Stock checks", unit="x", ge=1, le=5, step=0.1,
+        risk="increase",
+    )
     roll_days_before_expiry: int = param(
         3, label="Roll futures this many days before expiry", help="Trade the next contract month once the "
         "front month is this close to expiry (MCX tender/delivery period).", section="Futures", unit="days",
         ge=0, le=15,
     )
+
+    @model_validator(mode="after")
+    def _blackouts_are_symbol_and_date(self) -> DeskConfig:
+        from datetime import date as _date
+
+        for e in self.event_blackouts:
+            parts = e.split()
+            try:
+                ok = len(parts) == 2 and bool(_date.fromisoformat(parts[1]))
+            except ValueError:
+                ok = False
+            if not ok:
+                raise ValueError(f"Event blackout '{e}' must be 'SYMBOL YYYY-MM-DD', e.g. 'RELIANCE 2027-01-16'")
+        return self
 
 
 # ---------------------------------------------------------------- long-term --
@@ -555,6 +589,12 @@ class AlertsConfig(ConfigModel):
     on_exit: bool = param(True, label="When a trade closes", help="Stop, target, trail, square-off.",
                           section="Alerts", widget="toggle")
     on_halt: bool = param(True, label="When the account guard halts the day", section="Alerts", widget="toggle")
+    on_data_problem: bool = param(
+        True, label="When the data recorder fails", help="The broker login has expired or the recorder got no "
+        "candles. Expired contracts cannot be fetched later, so this lists the ones about to be lost. At most "
+        "one alert a day for chain snapshots; every failed end-of-day run alerts.", section="Alerts",
+        widget="toggle",
+    )
 
 
 # ---------------------------------------------------------------- guard ------
@@ -625,6 +665,15 @@ class RecorderConfig(ConfigModel):
         15, label="Chain snapshot every", help="IV, OI, bid/ask and Greeks for the nearest expiry during market "
         "hours. 0 turns snapshots off.", section="Options", unit="min", ge=0, le=120,
     )
+    stock_option_underlyings: list[str] = param(
+        default_factory=lambda: ["RELIANCE", "HDFCBANK", "ICICIBANK", "SBIN", "AXISBANK", "INFY", "TCS",
+                                 "BHARTIARTL", "LT", "ITC", "BAJFINANCE", "M&M"],
+        label="Stock option underlyings", help="NSE stocks whose option chains are snapshotted with the index "
+        "chains, and whose near-the-money strikes (nearest monthly expiry only) are recorded daily.",
+        section="Stock options", widget="multiselect",
+    )
+    stock_strikes_each_side: int = param(6, label="Stock strikes each side of ATM", section="Stock options",
+                                         ge=2, le=20)
     mcx_option_underlyings: list[str] = param(
         default_factory=lambda: ["CRUDEOIL", "CRUDEOILM", "NATURALGAS", "NATURALGASM", "GOLDM", "SILVERM"],
         label="MCX option underlyings", help="Option chains every snapshot interval during MCX hours, and candles "

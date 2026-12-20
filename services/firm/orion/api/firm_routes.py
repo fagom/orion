@@ -374,6 +374,41 @@ def router() -> APIRouter:
             raise HTTPException(409, "A rebalance is already running")
         return {"started": True}
 
+    # -------------------------------------------------------------- index trend desk
+    @r.get("/trend/book")
+    def trd_book(request: Request):
+        from orion.config.schema import TrendConfig
+        from orion.trend.desk import TrendDesk
+
+        cfg = TrendConfig.model_validate(request.app.state.store.get("trend").data)
+        book = TrendDesk(request.app.state.engine).book(cfg)
+        book["open"] = [_jsonable(p) for p in book["open"]]
+        book["closed"] = [_jsonable(p) for p in book["closed"]]
+        return book
+
+    @r.get("/trend/signals")
+    def trd_signals(request: Request, limit: int = Query(100, ge=1, le=1000)):
+        return _rows(request, "select * from trd_signals order by trade_date desc, created_at desc limit :l",
+                     {"l": limit})
+
+    @r.get("/trend/runs")
+    def trd_runs(request: Request, limit: int = Query(30, ge=1, le=500)):
+        return _rows(request, "select * from trd_runs order by started_at desc limit :l", {"l": limit})
+
+    @r.post("/trend/evaluate")
+    def trd_evaluate_now(request: Request, day: date | None = None):
+        """Evaluate the trend at a day's close now (default: today), in the background. Needs the firm runner."""
+        from orion.config.schema import TrendConfig
+
+        runner = getattr(request.app.state, "runner", None)
+        if runner is None:
+            raise HTTPException(409, "The firm runner is not running in this process; start Orion with ./orion start")
+        cfg = TrendConfig.model_validate(request.app.state.store.get("trend").data)
+        d = day or datetime.now(IST).date()
+        if not runner.start_trend_eval(cfg, d, "manual"):
+            raise HTTPException(409, "An evaluation is already running")
+        return {"started": True, "day": d.isoformat()}
+
     @r.get("/runner")
     def runner_status(request: Request):
         """Live status of the embedded firm runner, or the last signs of life from the database."""

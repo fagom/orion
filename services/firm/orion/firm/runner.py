@@ -21,7 +21,7 @@ from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import Engine, text
 
-from orion.config.schema import AccountGuardConfig, LongTermConfig, RecorderConfig
+from orion.config.schema import AccountGuardConfig, LongTermConfig, RecorderConfig, TrendConfig
 from orion.config.snapshot import load_snapshot
 from orion.config.store import ConfigStore, seed_defaults
 from orion.data.candles import IST, CandleStore, interval_delta
@@ -40,6 +40,8 @@ from orion.notify.alerts import TradeAlerts
 from orion.notify.push import Pusher
 from orion.llm.gateway import AnthropicAdapter, Gateway
 from orion.longterm.desk import LongTermDesk, rebalance_due
+from orion.trend.desk import TrendDesk
+from orion.trend.live import live_market
 from orion.risk.guard import AccountGuard, account_watch_due
 from orion.settings import get_settings
 
@@ -159,6 +161,12 @@ class FirmRunner:
         self._journaled: set[tuple[date, str]] = set()
         self._chain_alerted: date | None = None
         self.longterm = LongTermDesk(self.engine, self.client, self.reviewer)
+        self.trend = TrendDesk(self.engine, live_market(self.client),
+                               is_trading_day=lambda d: self.holidays.is_trading_day(d, "NSE"))
+        self._trd_thread: threading.Thread | None = None
+        self._trd_last_try = datetime.min.replace(tzinfo=IST)
+        self._trd_last_act = datetime.min.replace(tzinfo=IST)
+        self._trd_last_mark = datetime.min.replace(tzinfo=IST)
         self._lt_thread: threading.Thread | None = None
         self._last_lt_fill = datetime.min.replace(tzinfo=IST)
         self._last_lt_mark = datetime.min.replace(tzinfo=IST)
@@ -240,6 +248,11 @@ class FirmRunner:
         lt_cfg = LongTermConfig.model_validate(self.store.get("longterm").data)
         if lt_cfg.enabled:
             self._longterm(snap, lt_cfg, now, nse_session)
+
+        # 2a'. index trend desk: daily closes after the session; exits, rolls and entries near the next close
+        trd_cfg = TrendConfig.model_validate(self.store.get("trend").data)
+        if trd_cfg.enabled:
+            self._trend(snap, trd_cfg, now, nse_session)
 
         # 2b. trade journal after each session closes (NSE, then MCX)
         for slot in (snap.routines.eod_journal_time, snap.routines.evening_journal_time):
@@ -341,6 +354,45 @@ class FirmRunner:
                                         if r.get("symbol") and (r.get("data") or {}).get("ltp")}, now)
                 except OpenAlgoError as e:
                     log.warning("Could not mark long-term holdings: %s", e)
+
+    def start_trend_eval(self, cfg: TrendConfig, d: date, trigger: str) -> bool:
+        """Evaluate the index trend at day d's close in the background unless one is already running."""
+        if self._trd_thread is not None and self._trd_thread.is_alive():
+            return False
+        version = self.store.get("trend").version
+
+        def work():
+            self.status.set_activity("desk:trend", "reading index closes")
+            try:
+                res = self.trend.evaluate(cfg, d, trigger, version)
+                log.info("Index trend %s (%s): %s, %d signals%s", d, trigger, res.status, res.signals,
+                         f" ({res.note})" if res.note else "")
+            finally:
+                self.status.set_activity("desk:trend", None)
+
+        self._trd_thread = threading.Thread(target=work, name="orion-trend", daemon=True)
+        self._trd_thread.start()
+        return True
+
+    def _trend(self, snap, cfg: TrendConfig, now: datetime, nse_session: bool) -> None:
+        today = now.date()
+        if (self.holidays.is_trading_day(today, "NSE") and now.time() >= _hhmm(cfg.scan_time)
+                and (now - self._trd_last_try).total_seconds() >= 900 and not self.trend.evaluated(today)):
+            self._trd_last_try = now
+            self.start_trend_eval(cfg, today, "schedule")
+        if not nse_session:
+            return
+        if now.time() >= _hhmm(cfg.entry_time) and (now - self._trd_last_act).total_seconds() >= 60:
+            self._trd_last_act = now
+            try:
+                done = self.trend.act(cfg, snap.paper, now)
+                if any(done.values()):
+                    log.info("Index trend: %s", done)
+            except Exception:  # never let the desk stop the runner
+                log.exception("Index trend: trading step failed")
+        if (now - self._trd_last_mark).total_seconds() >= 900:
+            self._trd_last_mark = now
+            self.trend.mark(now)
 
     def _prune_traces(self, keep_days: int = TRACE_KEEP_DAYS) -> None:
         """Scan traces are for looking at recent sessions; keep the scan rows, drop old step lists."""

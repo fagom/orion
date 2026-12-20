@@ -875,3 +875,47 @@ export function useLive(hours = 0) {
     refetchInterval: 3_000,
   });
 }
+
+// ------------------------------------------------------------ index trend desk
+export type TrdPosition = {
+  id: string; trade_id: string; signal_date: string; symbol: string; option_symbol: string; expiry: string;
+  strike: number; lot: number; lots: number; qty: number; status: "open" | "closed"; entry_price: number;
+  entry_at: string; entry_spot: number | null; last_price: number | null; last_at: string | null;
+  exit_price: number | null; exit_at: string | null; exit_reason: string | null; gross_pnl: number | null;
+  charges: number | null; net_pnl: number | null;
+};
+export type TrdBook = {
+  capital: number; stake: number; cash: number; equity: number; realised: number; unrealised: number;
+  charges: number; trades: number; wins: number; open: TrdPosition[]; closed: TrdPosition[];
+};
+export type TrdSignal = {
+  id: string; trade_date: string; symbol: string; action: "enter" | "exit"; reason: string | null;
+  close: number | null; status: "pending" | "filled" | "done" | "skipped" | "expired"; status_reason: string | null;
+};
+export type TrdState = {
+  symbol: string; day: string; close: number; ema_fast: number; ema_slow: number; atr_pct: number; up: boolean;
+  crossed_up: boolean; in_trade_since: string | null; best: number | null; trail: number | null; exit: boolean;
+  exit_reason: string | null;
+};
+export type TrdRun = {
+  id: string; started_at: string; finished_at: string | null; trade_date: string; trigger: string;
+  status: "running" | "succeeded" | "failed" | "no_data"; signals: number; states: Record<string, TrdState>;
+  notes: string[]; error: string | null;
+};
+
+export function useTrdBook() {
+  return useQuery({ queryKey: ["trd", "book"], queryFn: () => request<TrdBook>("/trend/book"), refetchInterval: 30_000 });
+}
+export function useTrdSignals() {
+  return useQuery({ queryKey: ["trd", "signals"], queryFn: () => request<TrdSignal[]>("/trend/signals"), refetchInterval: 30_000 });
+}
+export function useTrdRuns() {
+  return useQuery({ queryKey: ["trd", "runs"], queryFn: () => request<TrdRun[]>("/trend/runs"), refetchInterval: 15_000 });
+}
+export function useTrdEvaluateNow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request<{ started: boolean; day: string }>("/trend/evaluate", { method: "POST" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["trd"] }),
+  });
+}

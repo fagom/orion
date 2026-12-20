@@ -26,6 +26,7 @@ import {
   Sun,
   Users,
   Wallet,
+  TrendingUp,
 } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ComponentType } from "react";
 import { NavLink } from "react-router-dom";
@@ -100,6 +101,7 @@ const TRADING: Item[] = [
   { to: "/decisions", label: "Decisions", icon: ListChecks },
   { to: "/positions", label: "Positions", icon: ChartCandlestick },
   { to: "/portfolio", label: "Portfolio", icon: Wallet },
+  { to: "/trend", label: "Index trend", icon: TrendingUp },
   { to: "/journal", label: "Journal", icon: BookOpen },
   { to: "/routines", label: "Routines", icon: CalendarClock },
 ];

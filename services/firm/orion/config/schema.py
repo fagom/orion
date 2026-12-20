@@ -531,6 +531,45 @@ class LongTermConfig(ConfigModel):
     )
 
 
+class TrendConfig(ConfigModel):
+    """Index trend (paper): when an index's 10-day average crosses above its 50-day at the close, buy an
+    in-the-money call 30-75 days out near the next session's close; sell when the trend ends or the close falls
+    3 ATR below its best. Research: LOG #27 (2022-26, real option prices, not statistically proven)."""
+
+    enabled: bool = param(True, label="Index trend desk", section="Desk", widget="toggle", risk="enable")
+    symbols: list[str] = param(default_factory=lambda: ["NIFTY", "BANKNIFTY"], label="Indices", section="Desk",
+                               widget="symbol-list")
+    capital_inr: float = param(400_000, label="Desk capital", help="Notional paper capital: one ITM index lot "
+                               "costs ₹60k-1.1L at 2026 lot sizes.", section="Capital", unit="₹", ge=10_000,
+                               le=100_000_000, step=10_000, risk="increase")
+    stake_pct: float = param(25, label="Premium per trade", help="Share of capital plus realised P&L; whole "
+                             "lots only. One trade per index at a time.", section="Capital", unit="%", ge=1, le=100,
+                             step=1, risk="increase")
+    ema_fast: int = param(10, label="Fast average", section="Signal", unit="sessions", ge=2, le=100)
+    ema_slow: int = param(50, label="Slow average", section="Signal", unit="sessions", ge=5, le=300)
+    atr_sessions: int = param(14, label="Volatility window", help="Mean absolute daily % change.",
+                              section="Signal", unit="sessions", ge=5, le=60)
+    trail_atr: float = param(3.0, label="Trailing stop", help="Below the best close since the signal.",
+                             section="Exits", unit="× volatility", ge=0.5, le=10, step=0.25)
+    min_dte: int = param(30, label="Min days to expiry", section="Contract", unit="days", ge=7, le=120)
+    max_dte: int = param(75, label="Max days to expiry", section="Contract", unit="days", ge=14, le=180)
+    target_dte: int = param(60, label="Preferred days to expiry", section="Contract", unit="days", ge=7, le=180)
+    roll_dte: int = param(15, label="Roll with fewer than", help="Sell and buy the next expiry when this few "
+                          "days are left.", section="Contract", unit="days", ge=1, le=60)
+    max_itm_pct: float = param(5, label="Deepest strike", help="The deepest call whose lot fits the stake, down "
+                               "to this far below spot; ATM if nothing deeper fits.", section="Contract",
+                               unit="% ITM", ge=0, le=15, step=0.5)
+    max_spread_pct: float = param(5, label="Widest bid-ask", section="Contract", unit="% of premium", ge=0.5,
+                                  le=20, step=0.5)
+    scan_time: str = param("15:45", label="Read closes from (IST)", help="Retries every 15 minutes until the "
+                           "day's close is out.", section="Schedule", widget="time")
+    entry_time: str = param("15:15", label="Trade time (IST)", help="Next session: exits, rolls, then entries.",
+                            section="Schedule", widget="time")
+    half_spread_pct: float = param(0.3, label="Half-spread when no bid", section="Fills", unit="% of premium",
+                                   ge=0, le=10, step=0.05)
+
+
+
 # ---------------------------------------------------------------- tuning ----
 
 
@@ -929,6 +968,9 @@ KINDS: dict[str, Kind] = {
         Kind("scoring", ScoringConfig, "Scoring", "Candidate scoring weights and thresholds.", True, "trading"),
         Kind("longterm", LongTermConfig, "Long-term book",
              "Weekly screen, research, portfolio manager, limits and approvals for the delivery book.", True,
+             "trading"),
+        Kind("trend", TrendConfig, "Index trend",
+             "Daily trend signal on NIFTY / BANKNIFTY, traded with in-the-money calls 30-75 days out.", True,
              "trading"),
         Kind("tuning", TuningConfig, "Self-tuning", "How far the firm may change its own config.", True, "system"),
         Kind("routines", RoutinesConfig, "Routines", "Schedules for scanners, journals and research.", True,

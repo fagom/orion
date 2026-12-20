@@ -10,7 +10,7 @@ from orion.notify.alerts import TradeAlerts, halt_alert, trade_alert
 ENTRY = {"event": "entry", "desk_key": "index-options", "desk": "Index Options", "symbol": "NIFTY08DEC25600PE",
          "side": "BUY", "qty": 1, "instrument": "options", "price": 193.3, "stop": 180.0, "target": 220.0,
          "setup": "ema_pullback", "decision_id": "d1"}
-EXIT = {"event": "exit", "desk_key": "mcx-futures", "desk": "MCX Futures", "symbol": "CRUDEOIL19DEC25FUT",
+EXIT = {"event": "exit", "desk_key": "mcx-options", "desk": "MCX Futures", "symbol": "CRUDEOIL19DEC25FUT",
         "side": "SELL", "qty": 2, "instrument": "futures", "price": 5100.0, "entry": 5150.0, "reason": "target",
         "net_pnl": 9870.5, "decision_id": "d2"}
 
@@ -71,7 +71,7 @@ def test_push_api(clean_engine):
         assert c.post("/api/push/subscribe", json={**sub, "endpoint": "http://evil"}).status_code == 422
         assert c.delete(f"/api/push/devices/{devs[0]['id']}").status_code == 200
         assert c.get("/api/push/devices").json() == []
-        assert c.get("/api/config/alerts/default").json()["data"]["desks"] == ["index-options", "mcx-futures", "mcx-options"]
+        assert c.get("/api/config/alerts/default").json()["data"]["desks"] == ["index-options", "mcx-options", "stock-options"]
 
 
 def test_engine_emits_entry_and_exit_events():

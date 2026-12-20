@@ -53,7 +53,7 @@ def test_unknown_fields_are_rejected():
 def test_seed_is_idempotent(clean_engine):
     store = ConfigStore(clean_engine)
     first = seed_defaults(store)
-    assert "agent/cio" in first and "risk/default" in first and "desk/largecap-intraday" in first
+    assert "agent/cio" in first and "risk/default" in first and "desk/index-options" in first and "desk/mcx-futures" not in first
     assert seed_defaults(store) == []
 
 

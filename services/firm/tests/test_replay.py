@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from orion.backtest.replay import run_session
-from orion.config.defaults import default_desks
+from orion.config.defaults import equity_desk_template
 from orion.firm.market import ReplayMarket
 from orion.firm.review import Reviewer
 from orion.llm.gateway import FakeAdapter, Gateway
@@ -13,7 +13,7 @@ from orion.paper.charges import round_trip
 from .helpers import SESSION, at, bars_from, snapshot
 from .test_quant import orb_session
 
-DESK = default_desks()["largecap-intraday"].model_copy(update={"watchlist": ["TEST"], "setups": ["orb"]})
+DESK = equity_desk_template().model_copy(update={"watchlist": ["TEST"], "setups": ["orb"]})
 LOOSE = {"score_threshold": 50, "strict_threshold": 50}
 
 

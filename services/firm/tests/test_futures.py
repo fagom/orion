@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from orion.backtest.replay import run_session
-from orion.config.defaults import default_desks
+from orion.config.defaults import futures_desk_template
 from orion.config.schema import PaperBrokerConfig
 from orion.data.candles import IST
 from orion.firm.instruments import StaticExpiries, front_month, futures_symbol, resolve
@@ -15,7 +15,7 @@ from orion.paper.charges import round_trip
 
 from .helpers import SESSION, bars_from, snapshot
 
-MCX = default_desks()["mcx-futures"]
+MCX = futures_desk_template()
 DEC, JAN = date(2026, 12, 18), date(2027, 1, 19)
 
 

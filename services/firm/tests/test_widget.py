@@ -56,7 +56,7 @@ def test_widget_summary_detail(clean_engine):
 
     def pos(symbol, side, entry, opened, **close):
         pid = str(uuid.uuid4())
-        ledger.open_position(PositionRow(id=pid, desk_key="largecap-intraday", decision_id=None, symbol=symbol,
+        ledger.open_position(PositionRow(id=pid, desk_key="stock-options", decision_id=None, symbol=symbol,
                                          exchange="NSE", side=side, qty=10, entry_price=entry, stop=entry - 5,
                                          target=entry + 10, opened_at=opened))
         if close:
@@ -75,7 +75,7 @@ def test_widget_summary_detail(clean_engine):
 
     assert [x[1] for x in d["curve"]] == [90, 30]  # cumulative, in closing order (open MTM is 0 here)
     assert d["win_rate"] == 0.5
-    lc = next(x for x in d["desks"] if x["key"] == "largecap-intraday")
+    lc = next(x for x in d["desks"] if x["key"] == "stock-options")
     assert lc["trades"] == 3 and lc["open"] == 1 and lc["pnl"] == 30
     assert d["trades"][0]["symbol"] == "ITC" and d["trades"][0]["open"]  # open positions first
     assert [t["symbol"] for t in d["trades"][1:]] == ["TCS", "INFY"]

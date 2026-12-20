@@ -189,19 +189,27 @@ STOCK_OPTION_UNDERLYINGS = ["RELIANCE", "HDFCBANK", "ICICIBANK", "SBIN", "AXISBA
                             "LT", "ITC", "BAJFINANCE", "M&M"]
 
 
+def equity_desk_template() -> DeskConfig:
+    """An equity intraday desk (the retired Large-cap Intraday desk). Not seeded; tests and replays build on it."""
+    return DeskConfig(
+        name="Large-cap Intraday", book="intraday", analyst_agent="largecap-analyst", exchange="NSE",
+        watchlist=NIFTY_LARGE_CAPS, timeframe="5m", htf_timeframe="1h",
+        setups=["ema_pullback", "orb"],
+    )
+
+
+def futures_desk_template() -> DeskConfig:
+    """An MCX futures desk (the retired MCX Futures desk). Not seeded; tests and replays build on it."""
+    return DeskConfig(
+        name="MCX Futures", book="intraday", instrument="futures", analyst_agent="commodities-analyst",
+        exchange="MCX", watchlist=["CRUDEOIL", "NATURALGAS", "GOLDM", "SILVERM"], timeframe="5m",
+        htf_timeframe="1h", setups=["ema_pullback"], capital_inr=1_000_000,
+        session_open="09:00", session_close="23:30", last_entry_time="22:45", square_off_time="23:15",
+    )
+
+
 def default_desks() -> dict[str, DeskConfig]:
     return {
-        "largecap-intraday": DeskConfig(
-            name="Large-cap Intraday", book="intraday", analyst_agent="largecap-analyst", exchange="NSE",
-            watchlist=NIFTY_LARGE_CAPS, timeframe="5m", htf_timeframe="1h",
-            setups=["ema_pullback", "orb"],
-        ),
-        "mcx-futures": DeskConfig(
-            name="MCX Futures", book="intraday", instrument="futures", analyst_agent="commodities-analyst",
-            exchange="MCX", watchlist=["CRUDEOIL", "NATURALGAS", "GOLDM", "SILVERM"], timeframe="5m",
-            htf_timeframe="1h", setups=["ema_pullback"], capital_inr=1_000_000,
-            session_open="09:00", session_close="23:30", last_entry_time="22:45", square_off_time="23:15",
-        ),
         "index-options": DeskConfig(
             name="Index Options", book="intraday", instrument="options", analyst_agent="options-analyst",
             exchange="NFO", watchlist=["NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"], timeframe="15m", htf_timeframe="1h",

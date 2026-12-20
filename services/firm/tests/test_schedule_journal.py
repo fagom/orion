@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from orion.api.app import create_app
-from orion.config.defaults import default_desks
+from orion.config.defaults import default_desks, futures_desk_template
 from orion.data.candles import IST
 from orion.firm.intraday import entries_closed
 from orion.firm.journal import write_journal
@@ -19,7 +19,7 @@ from orion.llm.gateway import FakeAdapter, Gateway, LlmError
 
 from .helpers import snapshot
 
-MCX = default_desks()["mcx-futures"]
+MCX = futures_desk_template()
 OPT = default_desks()["index-options"]
 WED = datetime(2026, 12, 2, tzinfo=IST).date()
 
@@ -125,7 +125,7 @@ def test_status_and_journal_endpoints(clean_engine):
     closed_trade(clean_engine, net=800.0)
     with TestClient(create_app(clean_engine, run_firm=False)) as c:
         desks = {d["desk_key"]: d for d in c.get("/api/desks/status").json()}
-        assert {"index-options", "mcx-futures"} <= desks.keys() and "next_scan_at" in desks["index-options"]
+        assert {"index-options", "mcx-options"} <= desks.keys() and "mcx-futures" not in desks and "next_scan_at" in desks["index-options"]
         agents = c.get("/api/agents/status").json()
         statuses = {a["key"]: a["status"] for a in agents}
         assert statuses["strategy-researcher"] == "not_scheduled" and statuses["journal"] == "scheduled"

@@ -582,7 +582,7 @@ class AlertsConfig(ConfigModel):
     enabled: bool = param(True, label="Trade alerts", help="Master switch for every alert.", section="Alerts",
                           widget="toggle")
     desks: list[str] = param(
-        default_factory=lambda: ["index-options", "mcx-futures", "mcx-options"], label="Desks",
+        default_factory=lambda: ["index-options", "mcx-options", "stock-options"], label="Desks",
         help="Desk keys that send alerts.", section="Alerts", widget="multiselect",
     )
     on_entry: bool = param(True, label="When a trade opens", section="Alerts", widget="toggle")

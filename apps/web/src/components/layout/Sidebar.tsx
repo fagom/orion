@@ -102,6 +102,7 @@ const TRADING: Item[] = [
   { to: "/positions", label: "Positions", icon: ChartCandlestick },
   { to: "/portfolio", label: "Portfolio", icon: Wallet },
   { to: "/trend", label: "Index trend", icon: TrendingUp },
+  { to: "/swing", label: "Post-results", icon: TrendingUp },
   { to: "/journal", label: "Journal", icon: BookOpen },
   { to: "/routines", label: "Routines", icon: CalendarClock },
 ];

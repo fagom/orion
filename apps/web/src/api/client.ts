@@ -919,3 +919,42 @@ export function useTrdEvaluateNow() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["trd"] }),
   });
 }
+
+// ------------------------------------------------------------ post-results desk
+export type SwPosition = {
+  id: string; symbol: string; option_symbol: string; side: "CE" | "PE"; expiry: string; strike: number; lot: number;
+  lots: number; qty: number; status: "open" | "closed"; entry_price: number; entry_at: string; exit_due: string;
+  last_price: number | null; last_at: string | null; exit_price: number | null; exit_at: string | null;
+  exit_reason: string | null; gross_pnl: number | null; charges: number | null; net_pnl: number | null;
+};
+export type SwBook = {
+  capital: number; cash: number; equity: number; realised: number; unrealised: number; charges: number;
+  trades: number; wins: number; open: SwPosition[]; closed: SwPosition[];
+};
+export type SwSignal = {
+  id: string; trade_date: string; symbol: string; side: "CE" | "PE"; option_symbol: string; ref_price: number;
+  z: number; iv_before: number | null; iv_after: number | null; liq_rank: number | null; lot: number | null;
+  status: "pending" | "filled" | "skipped" | "expired"; status_reason: string | null;
+};
+export type SwRun = {
+  id: string; started_at: string; finished_at: string | null; trade_date: string; trigger: string;
+  status: "running" | "succeeded" | "failed" | "no_data"; stocks: number; signals: number; notes: string[];
+  error: string | null;
+};
+
+export function useSwBook() {
+  return useQuery({ queryKey: ["sw", "book"], queryFn: () => request<SwBook>("/swing/book"), refetchInterval: 30_000 });
+}
+export function useSwSignals() {
+  return useQuery({ queryKey: ["sw", "signals"], queryFn: () => request<SwSignal[]>("/swing/signals"), refetchInterval: 30_000 });
+}
+export function useSwRuns() {
+  return useQuery({ queryKey: ["sw", "runs"], queryFn: () => request<SwRun[]>("/swing/runs"), refetchInterval: 15_000 });
+}
+export function useSwScanNow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request<{ started: boolean; day: string }>("/swing/scan", { method: "POST" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["sw"] }),
+  });
+}

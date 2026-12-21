@@ -570,6 +570,42 @@ class TrendConfig(ConfigModel):
 
 
 
+# ---------------------------------------------------------------- swing -----
+
+
+class SwingConfig(ConfigModel):
+    """Post-results drift (paper): after a stock's results, buy the ATM monthly option in the direction of the
+    results-day reaction at the next open, hold a few sessions. Signals come from NSE's daily F&O bhavcopy."""
+
+    enabled: bool = param(True, label="Post-results desk", section="Desk", widget="toggle", risk="enable")
+    capital_inr: float = param(100_000, label="Desk capital", section="Capital", unit="₹", ge=10_000,
+                               le=100_000_000, step=10_000, risk="increase")
+    max_positions: int = param(2, label="Max open positions", section="Capital", ge=1, le=20, risk="increase")
+    stake_inr: float = param(45_000, label="Max premium per position", help="Whole lots only; a signal whose "
+                             "one lot costs more is skipped.", section="Capital", unit="₹", ge=1_000,
+                             le=10_000_000, step=1_000, risk="increase")
+    min_abs_z: float = param(1.0, label="Minimum results-day reaction", help="The near future's move on the "
+                             "results-digested day, in daily standard deviations.", section="Signal", unit="σ",
+                             ge=0.5, le=5, step=0.25, risk="decrease")
+    iv_crush_pct: float = param(15, label="IV fall that marks results day", section="Signal", unit="%", ge=5,
+                                le=50, step=1)
+    calls_only: bool = param(False, label="Calls only", help="Research: up-reactions carried the edge; puts "
+                             "lost slightly (a split found after the holdout, so untested).", section="Signal",
+                             widget="toggle")
+    liquidity_top: int = param(100, label="Most liquid stocks only", help="Ranked by the median option volume "
+                               "of the last 60 sessions.", section="Signal", ge=10, le=300, step=10)
+    min_days_to_expiry: int = param(18, label="Min days to expiry", section="Contract", unit="days", ge=7, le=60)
+    hold_sessions: int = param(5, label="Hold for", help="Sessions including the entry day; exit at the exit "
+                               "time on the last one.", section="Exits", unit="sessions", ge=1, le=20)
+    scan_time: str = param("19:00", label="Nightly scan from (IST)", help="NSE publishes the bhavcopy in the "
+                           "evening; the scan retries every 15 minutes until it is out.", section="Schedule",
+                           widget="time")
+    entry_time: str = param("09:20", label="Entry time (IST)", section="Schedule", widget="time")
+    exit_time: str = param("15:20", label="Exit time (IST)", section="Schedule", widget="time")
+    half_spread_pct: float = param(0.75, label="Half-spread when no bid/ask", section="Fills", unit="% of premium",
+                                   ge=0, le=10, step=0.05)
+
+
 # ---------------------------------------------------------------- tuning ----
 
 
@@ -971,6 +1007,9 @@ KINDS: dict[str, Kind] = {
              "trading"),
         Kind("trend", TrendConfig, "Index trend",
              "Daily trend signal on NIFTY / BANKNIFTY, traded with in-the-money calls 30-75 days out.", True,
+             "trading"),
+        Kind("swing", SwingConfig, "Post-results desk",
+             "Paper swing trades in stock options after quarterly results, from NSE's daily bhavcopy.", True,
              "trading"),
         Kind("tuning", TuningConfig, "Self-tuning", "How far the firm may change its own config.", True, "system"),
         Kind("routines", RoutinesConfig, "Routines", "Schedules for scanners, journals and research.", True,

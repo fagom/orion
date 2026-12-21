@@ -21,7 +21,7 @@ from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import Engine, text
 
-from orion.config.schema import AccountGuardConfig, LongTermConfig, RecorderConfig, TrendConfig
+from orion.config.schema import AccountGuardConfig, LongTermConfig, RecorderConfig, SwingConfig, TrendConfig
 from orion.config.snapshot import load_snapshot
 from orion.config.store import ConfigStore, seed_defaults
 from orion.data.candles import IST, CandleStore, interval_delta
@@ -42,6 +42,7 @@ from orion.llm.gateway import AnthropicAdapter, Gateway
 from orion.longterm.desk import LongTermDesk, rebalance_due
 from orion.trend.desk import TrendDesk
 from orion.trend.live import live_market
+from orion.swing.desk import SwingDesk
 from orion.risk.guard import AccountGuard, account_watch_due
 from orion.settings import get_settings
 
@@ -167,6 +168,12 @@ class FirmRunner:
         self._trd_last_try = datetime.min.replace(tzinfo=IST)
         self._trd_last_act = datetime.min.replace(tzinfo=IST)
         self._trd_last_mark = datetime.min.replace(tzinfo=IST)
+        self.swing = SwingDesk(self.engine, is_trading_day=lambda d: self.holidays.is_trading_day(d, "NSE"))
+        self._sw_thread: threading.Thread | None = None
+        self._sw_last_try = datetime.min.replace(tzinfo=IST)
+        self._sw_last_fill = datetime.min.replace(tzinfo=IST)
+        self._sw_last_mark = datetime.min.replace(tzinfo=IST)
+        self._sw_exited: date | None = None
         self._lt_thread: threading.Thread | None = None
         self._last_lt_fill = datetime.min.replace(tzinfo=IST)
         self._last_lt_mark = datetime.min.replace(tzinfo=IST)
@@ -254,7 +261,12 @@ class FirmRunner:
         if trd_cfg.enabled:
             self._trend(snap, trd_cfg, now, nse_session)
 
-        # 2b. trade journal after each session closes (NSE, then MCX)
+        # 2b. post-results desk: nightly bhavcopy scan; next-morning entries; exits on the last session
+        sw_cfg = SwingConfig.model_validate(self.store.get("swing").data)
+        if sw_cfg.enabled:
+            self._swing(snap, sw_cfg, now, nse_session)
+
+        # 2c. trade journal after each session closes (NSE, then MCX)
         for slot in (snap.routines.eod_journal_time, snap.routines.evening_journal_time):
             if now.weekday() < 5 and now.time() >= _hhmm(slot) and (now.date(), slot) not in self._journaled:
                 self._journaled.add((now.date(), slot))
@@ -393,6 +405,55 @@ class FirmRunner:
         if (now - self._trd_last_mark).total_seconds() >= 900:
             self._trd_last_mark = now
             self.trend.mark(now)
+    def start_swing_scan(self, cfg: SwingConfig, d: date, trigger: str) -> bool:
+        """Run the post-results scan for day `d` in the background unless one is already running."""
+        if self._sw_thread is not None and self._sw_thread.is_alive():
+            return False
+        version = self.store.get("swing").version
+
+        def work():
+            self.status.set_activity("desk:swing", "scanning bhavcopy")
+            try:
+                res = self.swing.scan(cfg, d, trigger, version)
+                log.info("Post-results scan %s (%s): %s, %d signals%s", d, trigger, res.status, res.signals,
+                         f" ({res.note})" if res.note else "")
+            finally:
+                self.status.set_activity("desk:swing", None)
+
+        self._sw_thread = threading.Thread(target=work, name="orion-swing", daemon=True)
+        self._sw_thread.start()
+        return True
+
+    def _swing_quote(self, symbol: str) -> dict | None:
+        try:
+            q = self.client.quotes(symbol, "NFO")
+            return q if isinstance(q, dict) else None
+        except OpenAlgoError as e:
+            log.warning("Post-results desk: no quote for %s (%s)", symbol, e)
+            return None
+
+    def _swing(self, snap, cfg: SwingConfig, now: datetime, nse_session: bool) -> None:
+        today = now.date()
+        trading_today = self.holidays.is_trading_day(today, "NSE")
+        if (trading_today and now.time() >= _hhmm(cfg.scan_time)
+                and (now - self._sw_last_try).total_seconds() >= 900 and not self.swing.scanned(today)):
+            self._sw_last_try = now
+            self.start_swing_scan(cfg, today, "schedule")
+        if not nse_session:
+            return
+        if now.time() >= _hhmm(cfg.entry_time) and (now - self._sw_last_fill).total_seconds() >= 60:
+            self._sw_last_fill = now
+            n = self.swing.fill(cfg, now, self._swing_quote)
+            if n:
+                log.info("Post-results desk: opened %d positions", n)
+        if now.time() >= _hhmm(cfg.exit_time) and self._sw_exited != today:
+            self._sw_exited = today
+            n = self.swing.exit_due(cfg, snap.paper, now, self._swing_quote)
+            if n:
+                log.info("Post-results desk: closed %d positions", n)
+        if (now - self._sw_last_mark).total_seconds() >= 900:
+            self._sw_last_mark = now
+            self.swing.mark(now, self._swing_quote)
 
     def _prune_traces(self, keep_days: int = TRACE_KEEP_DAYS) -> None:
         """Scan traces are for looking at recent sessions; keep the scan rows, drop old step lists."""

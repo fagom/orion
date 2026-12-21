@@ -28,6 +28,7 @@ READ_ONLY_ENDPOINTS: frozenset[str] = frozenset(
         "multiquotes",
         "depth",
         "history",
+        "expiredhistory",  # minute history of expired options (custom read-only endpoint, Dhan rolling data)
         "intervals",
         "symbol",
         "search",

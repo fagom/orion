@@ -409,6 +409,40 @@ def router() -> APIRouter:
             raise HTTPException(409, "An evaluation is already running")
         return {"started": True, "day": d.isoformat()}
 
+    # -------------------------------------------------------------- post-results desk
+    @r.get("/swing/book")
+    def sw_book(request: Request):
+        from orion.config.schema import SwingConfig
+        from orion.swing.desk import SwingDesk
+
+        cfg = SwingConfig.model_validate(request.app.state.store.get("swing").data)
+        book = SwingDesk(request.app.state.engine).book(cfg)
+        book["open"] = [_jsonable(p) for p in book["open"]]
+        book["closed"] = [_jsonable(p) for p in book["closed"]]
+        return book
+
+    @r.get("/swing/signals")
+    def sw_signals(request: Request, limit: int = Query(100, ge=1, le=1000)):
+        return _rows(request, "select * from sw_signals order by trade_date desc, abs(z) desc limit :l", {"l": limit})
+
+    @r.get("/swing/runs")
+    def sw_runs(request: Request, limit: int = Query(30, ge=1, le=500)):
+        return _rows(request, "select * from sw_runs order by started_at desc limit :l", {"l": limit})
+
+    @r.post("/swing/scan")
+    def sw_scan_now(request: Request, day: date | None = None):
+        """Scan a day's bhavcopy now (default: today), in the background. Needs the embedded firm runner."""
+        from orion.config.schema import SwingConfig
+
+        runner = getattr(request.app.state, "runner", None)
+        if runner is None:
+            raise HTTPException(409, "The firm runner is not running in this process; start Orion with ./orion start")
+        cfg = SwingConfig.model_validate(request.app.state.store.get("swing").data)
+        d = day or datetime.now(IST).date()
+        if not runner.start_swing_scan(cfg, d, "manual"):
+            raise HTTPException(409, "A scan is already running")
+        return {"started": True, "day": d.isoformat()}
+
     @r.get("/runner")
     def runner_status(request: Request):
         """Live status of the embedded firm runner, or the last signs of life from the database."""

@@ -262,6 +262,22 @@ def router() -> APIRouter:
                             datetime.now(IST))
         return {"written": res.written, "failed": res.failed, "skipped_reason": res.skipped_reason}
 
+    @r.get("/expiries")
+    def expiries(frm: date | None = Query(None, alias="from"), to: date | None = None):
+        """Every listed futures and options expiry (NFO and MCX) from `from` to `to`; defaults to 60 days."""
+        from orion.data.expiry_calendar import calendar
+
+        today = _today()
+        start = frm or today
+        end = to or today + timedelta(days=60)
+        try:
+            with OpenAlgoReadClient() as client:
+                rows = calendar(today, client)
+        except OpenAlgoError as e:
+            raise HTTPException(502, str(e)) from None
+        out = [{**r, "expiry": r["expiry"].isoformat()} for r in rows if start <= r["expiry"] <= end]
+        return {"as_of": today.isoformat(), "rows": out}
+
     @r.get("/broker/holdings")
     def broker_holdings():
         """The real account's holdings, read-only via OpenAlgo."""

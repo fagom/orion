@@ -1,4 +1,5 @@
 import {
+  CalendarDays,
   BellRing,
   LogOut,
   Activity,
@@ -103,6 +104,7 @@ const TRADING: Item[] = [
   { to: "/portfolio", label: "Portfolio", icon: Wallet },
   { to: "/trend", label: "Index trend", icon: TrendingUp },
   { to: "/swing", label: "Post-results", icon: TrendingUp },
+  { to: "/expiries", label: "Expiries", icon: CalendarDays },
   { to: "/journal", label: "Journal", icon: BookOpen },
   { to: "/routines", label: "Routines", icon: CalendarClock },
 ];

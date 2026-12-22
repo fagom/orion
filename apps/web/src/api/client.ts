@@ -958,3 +958,19 @@ export function useSwScanNow() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["sw"] }),
   });
 }
+
+export type ExpiryRow = {
+  underlying: string;
+  exchange: "NFO" | "MCX";
+  instrument: "fut" | "opt";
+  expiry: string;
+  days_to_expiry: number;
+  kind: "weekly" | "monthly";
+};
+export function useExpiries(from: string, to: string) {
+  return useQuery({
+    queryKey: ["expiries", from, to],
+    queryFn: () => request<{ as_of: string; rows: ExpiryRow[] }>(`/expiries?from=${from}&to=${to}`),
+    staleTime: 5 * 60_000,
+  });
+}

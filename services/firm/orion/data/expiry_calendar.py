@@ -21,6 +21,8 @@ from orion.swing.bhav import HEADERS, parse, urls
 
 log = logging.getLogger("orion.data.expiry_calendar")
 
+#: BSE index derivatives (BFO). NSE's bhavcopy doesn't carry them, so they come from OpenAlgo's expiry endpoint.
+BFO_NAMES = ["SENSEX", "BANKEX"]
 MCX_NAMES = ["CRUDEOIL", "CRUDEOILM", "NATURALGAS", "NATURALGASM", "GOLD", "GOLDM", "GOLDPETAL",
              "SILVER", "SILVERM", "SILVERMIC", "COPPER", "ZINC", "ALUMINIUM", "LEAD", "NICKEL"]
 
@@ -59,18 +61,19 @@ def nfo_rows(d: date, client: httpx.Client | None = None) -> list[dict]:
             c.close()
 
 
-def mcx_rows(d: date, client: OpenAlgoReadClient) -> list[dict]:
+def openalgo_rows(d: date, client: OpenAlgoReadClient, exchange: str, names: list[str]) -> list[dict]:
+    """Expiries for a fixed list of names on one exchange, from OpenAlgo's expiry endpoint."""
     out: list[dict] = []
-    for name in MCX_NAMES:
+    for name in names:
         for itype, label in (("futures", "fut"), ("options", "opt")):
             try:
-                exps = client.call("expiry", {"symbol": name, "exchange": "MCX", "instrumenttype": itype}) or []
+                exps = client.call("expiry", {"symbol": name, "exchange": exchange, "instrumenttype": itype}) or []
             except OpenAlgoError as e:
-                log.warning("MCX expiry %s/%s: %s", name, itype, e)
+                log.warning("%s expiry %s/%s: %s", exchange, name, itype, e)
                 continue
             for s in exps:
                 e = datetime.strptime(str(s).upper(), "%d-%b-%y").date()
-                out.append({"underlying": name, "exchange": "MCX", "instrument": label, "expiry": e,
+                out.append({"underlying": name, "exchange": exchange, "instrument": label, "expiry": e,
                             "days_to_expiry": (e - d).days})
     return out
 
@@ -78,7 +81,8 @@ def mcx_rows(d: date, client: OpenAlgoReadClient) -> list[dict]:
 def calendar(d: date, client: OpenAlgoReadClient) -> list[dict]:
     """All expiries from today on, with weekly/monthly kind. Cached per day."""
     if d not in _cache:
-        rows = nfo_rows(d) + mcx_rows(d, client)
+        rows = (nfo_rows(d) + openalgo_rows(d, client, "BFO", BFO_NAMES)
+                + openalgo_rows(d, client, "MCX", MCX_NAMES))
         rows = [r for r in rows if r["days_to_expiry"] >= 0]
         rows.sort(key=lambda r: (r["expiry"], r["exchange"], r["underlying"], r["instrument"]))
         _kind(rows)

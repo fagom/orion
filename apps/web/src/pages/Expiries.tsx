@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const INDEX = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"]);
+/** Indices first, then MCX, then stocks, so the index contracts are not hidden behind a busy day's stocks. */
+const rank = (r: ExpiryRow) => (INDEX.has(r.underlying) ? 0 : r.exchange === "MCX" ? 1 : 2);
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -25,7 +27,7 @@ function label(r: ExpiryRow) {
 export function ExpiriesPage() {
   const today = new Date();
   const [month, setMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
-  const [exchange, setExchange] = useState<"ALL" | "NFO" | "MCX">("ALL");
+  const [exchange, setExchange] = useState<"ALL" | "NFO" | "BFO" | "MCX">("ALL");
   const [instrument, setInstrument] = useState<"ALL" | "fut" | "opt">("ALL");
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -49,6 +51,7 @@ export function ExpiriesPage() {
   const byDay = useMemo(() => {
     const m = new Map<string, ExpiryRow[]>();
     for (const r of rows) m.set(r.expiry, [...(m.get(r.expiry) ?? []), r]);
+    for (const list of m.values()) list.sort((a, b) => rank(a) - rank(b) || a.underlying.localeCompare(b.underlying));
     return m;
   }, [rows]);
 
@@ -77,7 +80,8 @@ export function ExpiriesPage() {
         <div className="ml-auto flex gap-2 text-sm">
           <select aria-label="Exchange" className="rounded-md border border-border bg-background px-2 py-1" value={exchange} onChange={(e) => setExchange(e.target.value as typeof exchange)}>
             <option value="ALL">All exchanges</option>
-            <option value="NFO">NFO (stocks, indices)</option>
+            <option value="NFO">NFO (stocks, NSE indices)</option>
+            <option value="BFO">BFO (SENSEX, BANKEX)</option>
             <option value="MCX">MCX (commodities)</option>
           </select>
           <select aria-label="Instrument" className="rounded-md border border-border bg-background px-2 py-1" value={instrument} onChange={(e) => setInstrument(e.target.value as typeof instrument)}>

@@ -961,7 +961,7 @@ export function useSwScanNow() {
 
 export type ExpiryRow = {
   underlying: string;
-  exchange: "NFO" | "MCX";
+  exchange: "NFO" | "BFO" | "MCX";
   instrument: "fut" | "opt";
   expiry: string;
   days_to_expiry: number;

@@ -8,6 +8,7 @@ import {
   Briefcase,
   CalendarClock,
   ChartCandlestick,
+  ChartNoAxesCombined,
   CircleDollarSign,
   Gauge,
   RadioTower,
@@ -98,6 +99,7 @@ type Item = { to: string; label: string; icon: ComponentType<{ className?: strin
 
 const TRADING: Item[] = [
   { to: "/live", label: "Live", icon: RadioTower },
+  { to: "/charts", label: "Charts", icon: ChartNoAxesCombined },
   { to: "/floor", label: "Floor", icon: Gauge },
   { to: "/decisions", label: "Decisions", icon: ListChecks },
   { to: "/positions", label: "Positions", icon: ChartCandlestick },

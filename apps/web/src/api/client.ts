@@ -974,3 +974,80 @@ export function useExpiries(from: string, to: string) {
     staleTime: 5 * 60_000,
   });
 }
+
+// ------------------------------------------------------------- charts ---
+
+export type ChartInstrument = {
+  symbol: string;
+  exchange: string;
+  group: string;
+  label: string;
+  underlying: string;
+  followed_by: string[];
+};
+export type ChartBar = { timestamp: number; open: number; high: number; low: number; close: number; volume: number };
+export type ChartBarsPage = { symbol: string; exchange: string; interval: string; source: string; more: boolean; bars: ChartBar[] };
+export type ChartQuote = {
+  symbol: string;
+  exchange: string;
+  at: string;
+  ltp: number | null;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  prev_close: number | null;
+  volume: number | null;
+  streamed?: boolean;
+};
+export type ChartTrade = {
+  id: string;
+  source: "intraday" | "trend";
+  desk_key: string;
+  symbol: string;
+  side: "BUY" | "SELL";
+  qty: number;
+  entry_price: number;
+  exit_price: number | null;
+  stop: number | null;
+  target: number | null;
+  opened_at: string;
+  closed_at: string | null;
+  exit_reason: string | null;
+  net_pnl: number | null;
+  instrument: string;
+  on_chart: boolean;
+  setup?: string | null;
+  index_side?: string | null;
+  index_entry?: number | null;
+  index_stop?: number | null;
+  index_target?: number | null;
+  entry_spot?: number | null;
+};
+
+export function useChartInstruments() {
+  return useQuery({
+    queryKey: ["chart", "instruments"],
+    queryFn: () => request<ChartInstrument[]>("/chart/instruments"),
+    staleTime: 10 * 60_000,
+  });
+}
+
+export function fetchChartBars(symbol: string, exchange: string, interval: string, before?: number) {
+  const params = new URLSearchParams({ symbol, exchange, interval });
+  if (before) params.set("before", String(before));
+  return request<ChartBarsPage>(`/chart/bars?${params}`);
+}
+
+export function fetchChartQuote(symbol: string, exchange: string) {
+  return request<ChartQuote>(`/chart/quote?${new URLSearchParams({ symbol, exchange })}`);
+}
+
+export function useChartTrades(symbol: string, exchange: string, underlying: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["chart", "trades", symbol, exchange, underlying],
+    queryFn: () =>
+      request<ChartTrade[]>(`/chart/trades?${new URLSearchParams({ symbol, exchange, underlying, days: "365" })}`),
+    enabled,
+    refetchInterval: 30_000,
+  });
+}

@@ -45,9 +45,9 @@ function families(rows: ExpiryRow[]): DayGroup {
 }
 
 const CHIP: Record<Market, string> = {
-  indices: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
-  mcx: "border-amber-500/40 bg-amber-500/10 text-amber-300",
-  stocks: "border-sky-500/40 bg-sky-500/10 text-sky-300",
+  indices: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  mcx: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  stocks: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
 };
 const DOT: Record<Market, string> = { indices: "bg-emerald-400", mcx: "bg-amber-400", stocks: "bg-sky-400" };
 const MARKET_LABEL: Record<Market, string> = { indices: "Indices", mcx: "MCX commodities", stocks: "Stocks" };

@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     openalgo_host: str = "https://options.pocketscalper.com"
     openalgo_api_key: SecretStr = SecretStr("")
     openalgo_timeout_s: float = 15.0
+    openalgo_ws_url: str = "ws://127.0.0.1:8765"  # OpenAlgo WebSocket proxy, on the same host
 
     anthropic_api_key: SecretStr = SecretStr("")
 

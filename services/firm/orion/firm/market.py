@@ -28,7 +28,8 @@ class MarketData(Protocol):
 
 
 class OpenAlgoMarket:
-    def __init__(self, client: OpenAlgoReadClient, candles: CandleStore | None = None):
+    def __init__(self, client: OpenAlgoReadClient, candles: CandleStore | None = None, stream=None):
+        self.stream = stream
         self.client = client
         self.candles = candles
 
@@ -57,8 +58,18 @@ class OpenAlgoMarket:
     def marks(self, held, now) -> dict[str, tuple[float, float, float]]:
         if not held:
             return {}
-        data = self.client.multiquotes([(s, e) for s, e, _ in held])
         out: dict[str, tuple[float, float, float]] = {}
+        # Live stream first; REST only for symbols without a fresh tick.
+        rest = []
+        for s, e, _ in held:
+            px = self.stream.last(s, e) if self.stream is not None else None
+            if px:
+                out[s] = (px, px, px)
+            else:
+                rest.append((s, e))
+        if not rest:
+            return out
+        data = self.client.multiquotes(rest)
         # OpenAlgo multiquotes returns a list of {symbol, exchange, data: {ltp, ...}}.
         for item in data if isinstance(data, list) else data.get("results", []):
             sym = item.get("symbol")

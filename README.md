@@ -290,6 +290,7 @@ cd services/firm && uv run python -c "import json; from orion.config.schema impo
 | **Dashboard** | Agents on duty, account and paper P&L, LLM spend, 14-day charts, recent decisions and activity |
 | **Inbox** | Long-term orders waiting for approval; trading halts |
 | **Live** | Animated view of everything the firm does: desks scanning, decisions travelling scanner → strategist → analyst → CIO → risk gate → fill and stopping where rejected, agents thinking and writing, a live feed |
+| **Charts** | TradingView-style charts for every instrument the desks follow: 1m to monthly, candles or Heikin-Ashi, 29 indicators (EMA, VWAP, Supertrend, CPR/pivots, RSI, MACD, ADX …), drawing tools, live last candle, and Orion's own paper trades with their stops and targets |
 | **Floor** | Live firm: desk status and next scan, open positions, today's decisions, "Scan now" |
 | **Decisions** | Every proposal with its full timeline: scanner, agents, risk gate, fill, partials, exit |
 | **Positions** | Open and closed paper positions with exit reasons |
@@ -302,6 +303,8 @@ cd services/firm && uv run python -c "import json; from orion.config.schema impo
 ![Dashboard](docs/screenshots/dashboard.png)
 
 ![Live view](docs/screenshots/live.png)
+
+![Charts](docs/screenshots/charts.png)
 
 <details><summary>More screenshots</summary>
 

@@ -6,6 +6,7 @@
 |---|---|
 | **Dashboard** | Live strip (agents' latest verdicts and the decision pipeline), account and paper P&L, LLM spend, 14-day charts, recent decisions, live feed |
 | **Live** | Everything the firm does as it happens, animated: desks scanning, each decision travelling through the stations, agents thinking and writing, the feed |
+| **Charts** | Candles for every followed instrument, with indicators, drawing tools and Orion's own trades on the chart |
 | **Inbox** | Long-term orders waiting for approval; trading halts |
 | **Floor** | Live firm: desk status and next scan, open positions, today's decisions, "Scan now" |
 | **Decisions** | Every proposal with its full timeline: scanner, strike selection, agents, risk gate, fill, partials, exit |
@@ -29,6 +30,20 @@ The **Live** page (and the strip at the top of the dashboard) shows the firm wor
 - **Feed**: proposals, every agent verdict with all its reasons and risks, gate results, fills, exits with P&L, and scans that found setups, newest first.
 
 Everything polls every 3 seconds; only events that arrive while the page is open animate, and nothing moves under *reduce motion*.
+
+## Charts
+
+![Charts](/screenshots/charts.png){.shot}
+
+**Charts** draws any instrument the desks follow, or any symbol OpenAlgo can find:
+
+- **Instruments**: the picker groups what the firm follows: indices, the MCX front-month futures (worked out automatically), stocks on the desks, open positions and the long-term universe. Type to search everything else.
+- **Timeframes**: 1m, 3m, 5m, 15m, 30m, 1h, 4h, daily, weekly and monthly. Scrolling left loads older history; 3m, 30m, 4h, weekly and monthly are built from the broker's finer bars, anchored at the session open (09:15 NSE, 09:00 MCX). Expired contracts fall back to the recorder's candles.
+- **Chart types**: candles, hollow candles, Heikin-Ashi, OHLC bars and area.
+- **Indicators**: EMA, SMA, session VWAP, Supertrend, Bollinger bands, pivots with the central pivot range and previous high/low, Parabolic SAR, plus volume, RSI, MACD, ATR, ADX/DMI, stochastic (KDJ), CCI, Williams %R, OBV and more below the chart. Every parameter is editable.
+- **Drawing tools**: trend line, ray, extended, horizontal and vertical lines, parallel channel, Fibonacci retracement, rectangle, a measure tool (change, percent and bars), price labels and notes, with magnet, lock and hide. Drawings are saved per symbol in the browser.
+- **Live**: during market hours the last candle follows the live price every 3 seconds and re-syncs with the broker every minute.
+- **Orion's trades**: entries and exits with net P&L, and the stop and target of open positions. Option trades sit on the underlying's chart at the index level the signal fired at, labelled with the contract and premium.
 
 ## Floor
 

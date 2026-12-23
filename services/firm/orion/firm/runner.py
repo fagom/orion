@@ -26,6 +26,7 @@ from orion.config.snapshot import load_snapshot
 from orion.config.store import ConfigStore, seed_defaults
 from orion.data.candles import IST, CandleStore, interval_delta
 from orion.data.openalgo_client import OpenAlgoError, OpenAlgoReadClient
+from orion.data.quote_stream import QuoteStream
 from orion.data.recorder import Recorder
 from orion.db import get_engine
 from orion.firm.instruments import LiveExpiries, LiveOptionPicker
@@ -153,7 +154,11 @@ class FirmRunner:
         self.status = RunnerStatus()
         self.reviewer = build_reviewer(self.ledger, self.status.set_activity)
         self.alerts = TradeAlerts(self.store, Pusher(self.engine, get_settings().push_subject))
-        self.firm = IntradayEngine(self.ledger, OpenAlgoMarket(self.client, CandleStore(self.engine)),
+        settings = get_settings()
+        self.quotes = QuoteStream(settings.openalgo_ws_url, settings.openalgo_api_key.get_secret_value())
+        self.quotes.start()
+        self.firm = IntradayEngine(self.ledger,
+                                   OpenAlgoMarket(self.client, CandleStore(self.engine), stream=self.quotes),
                                    self.reviewer, LiveExpiries(self.client), LiveOptionPicker(self.client),
                                    on_activity=self.status.set_activity, on_trade=self.alerts.on_trade,
                                    chains=LiveChainSource(self.client, self.engine), bans=NseBanList())
@@ -295,7 +300,13 @@ class FirmRunner:
             return min(30.0, guard_cfg.check_every_s) if watching else 30.0
 
         # 4. positions: stops, targets, square-off
-        if has_open and (now - self._last_check).total_seconds() >= snap.routines.quote_poll_s:
+        open_pairs = [(p.symbol, p.exchange) for p in self.ledger.open_positions()] if has_open else []
+        self.quotes.watch(open_pairs)
+        # With a live tick for every open position, check stops and targets every 2 s; otherwise poll on the
+        # configured interval (REST).
+        streamed = bool(open_pairs) and all(self.quotes.last(s, e) for s, e in open_pairs)
+        every = min(2, snap.routines.quote_poll_s) if streamed else snap.routines.quote_poll_s
+        if has_open and (now - self._last_check).total_seconds() >= every:
             for pid in self.firm.monitor(snap, now):
                 log.info("Closed position %s", pid)
             self._last_check = now

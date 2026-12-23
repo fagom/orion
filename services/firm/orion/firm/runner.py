@@ -130,8 +130,8 @@ class RunnerStatus:
                 "last_journal_at": iso(self.last_journal_at), "activity": dict(self.activity)}
 
 
-#: MCX evening hours for option-chain snapshots (the commodity options desk's session).
-MCX_OPTIONS_OPEN, MCX_OPTIONS_CLOSE = "17:00", "23:30"
+#: MCX hours for option-chain snapshots (the commodity options desk's session, from the morning open).
+MCX_OPTIONS_OPEN, MCX_OPTIONS_CLOSE = "09:00", "23:30"
 
 
 def chain_slot(session_open: datetime, now: datetime, every_min: int) -> datetime:

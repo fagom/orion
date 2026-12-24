@@ -17,6 +17,7 @@ import { LivePage } from "@/pages/Live";
 import { OrgPage } from "@/pages/Org";
 import { PortfolioPage } from "@/pages/Portfolio";
 import { TrendPage } from "@/pages/Trend";
+import { CryptoPage } from "@/pages/Crypto";
 import { SwingPage } from "@/pages/Swing";
 import { ExpiriesPage } from "@/pages/Expiries";
 import { ChartsPage } from "@/pages/Charts";
@@ -58,6 +59,7 @@ const router = createBrowserRouter([
       { path: "/positions", element: <PositionsPage /> },
       { path: "/portfolio", element: <PortfolioPage /> },
       { path: "/trend", element: <TrendPage /> },
+      { path: "/crypto", element: <CryptoPage /> },
       { path: "/swing", element: <SwingPage /> },
       { path: "/expiries", element: <ExpiriesPage /> },
       { path: "/journal", element: <JournalPage /> },

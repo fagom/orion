@@ -207,6 +207,7 @@ const istDay = (ts: number) => Math.floor((ts + IST_MS) / 86_400_000);
 /** Is the exchange's regular session running now (IST, weekdays)? Holidays aren't known here; a quote that
  *  doesn't move just leaves the last bar as it is. */
 function sessionOpen(exchange: string, now = Date.now()) {
+  if (exchange === "CRYPTO") return true; // crypto trades around the clock
   const d = new Date(now + IST_MS);
   const dow = d.getUTCDay();
   if (dow === 0 || dow === 6) return false;
@@ -866,13 +867,19 @@ function drawTrade(chart: Chart, bars: KLineData[], lastTs: number, t: ChartTrad
     : t.side;
   const entryValue = isOption ? (t.index_entry ?? t.entry_spot ?? entryBar?.close) : t.entry_price;
   const contract = isOption ? t.symbol.replace(/^[A-Z]+?(\d{2}[A-Z]{3}\d{2})/, "") : "";
-  const label = isOption ? `${t.side} ${contract} @ ${fmt(t.entry_price)}` : `${t.side} ${t.qty} @ ${fmt(t.entry_price)}`;
+  const crypto = t.source === "crypto";
+  const rule = crypto ? ` · ${t.strategy === "ema20_50" ? "EMA 20/50" : "Donchian"}` : "";
+  const label = isOption ? `${t.side} ${contract} @ ${fmt(t.entry_price)}` : `${t.side} ${t.qty} @ ${fmt(t.entry_price)}${rule}`;
   const pnl = t.net_pnl;
+  const money = (v: number) =>
+    crypto
+      ? `${v >= 0 ? "+" : "−"}${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2 })} USDT`
+      : `${v >= 0 ? "+" : "−"}₹${Math.abs(v).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
   const exitBar = closed !== null ? barAt(bars, closed) : null;
   const exitValue = closed !== null ? (isOption ? exitBar?.close : (t.exit_price ?? undefined)) : undefined;
   const exitLabel =
     closed !== null
-      ? `${(t.exit_reason ?? "exit").replace(/_/g, " ")}${pnl !== null ? ` ${pnl >= 0 ? "+" : "−"}₹${Math.abs(pnl).toLocaleString("en-IN", { maximumFractionDigits: 0 })}` : ""}`
+      ? `${(t.exit_reason ?? "exit").replace(/_/g, " ")}${pnl !== null ? ` ${money(pnl)}` : ""}`
       : undefined;
 
   if (entryBar && entryValue !== undefined) {

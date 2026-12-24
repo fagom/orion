@@ -28,6 +28,7 @@ import {
   Sun,
   Users,
   Wallet,
+  Bitcoin,
   TrendingUp,
 } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ComponentType } from "react";
@@ -106,6 +107,7 @@ const TRADING: Item[] = [
   { to: "/portfolio", label: "Portfolio", icon: Wallet },
   { to: "/trend", label: "Index trend", icon: TrendingUp },
   { to: "/swing", label: "Post-results", icon: TrendingUp },
+  { to: "/crypto", label: "Crypto", icon: Bitcoin },
   { to: "/expiries", label: "Expiries", icon: CalendarDays },
   { to: "/journal", label: "Journal", icon: BookOpen },
   { to: "/routines", label: "Routines", icon: CalendarClock },

@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     openalgo_timeout_s: float = 15.0
     openalgo_ws_url: str = "ws://127.0.0.1:8765"  # OpenAlgo WebSocket proxy, on the same host
 
+    #: The second OpenAlgo instance, connected to a crypto broker (exchange CRYPTO). Empty key: no crypto desk.
+    crypto_openalgo_host: str = "https://crypto.pocketscalper.com"
+    crypto_openalgo_api_key: SecretStr = SecretStr("")
+    crypto_openalgo_ws_url: str = ""  # its WebSocket proxy; empty: crypto stops are checked by REST quotes
+
     anthropic_api_key: SecretStr = SecretStr("")
 
     #: Directory for recorded candles as Parquet files. Empty: candles live in the Postgres `candles` table.

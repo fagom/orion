@@ -425,6 +425,46 @@ def router() -> APIRouter:
             raise HTTPException(409, "An evaluation is already running")
         return {"started": True, "day": d.isoformat()}
 
+    # -------------------------------------------------------------- crypto desk
+    @r.get("/crypto/book")
+    def cr_book(request: Request):
+        from orion.config.schema import CryptoConfig
+        from orion.crypto.desk import CryptoDesk
+        from orion.data.openalgo_client import crypto_configured
+
+        cfg = CryptoConfig.model_validate(request.app.state.store.get("crypto").data)
+        book = CryptoDesk(request.app.state.engine).book(cfg)
+        book["open"] = [_jsonable(p) for p in book["open"]]
+        book["closed"] = [_jsonable(p) for p in book["closed"]]
+        book["configured"] = crypto_configured()
+        book["enabled"] = cfg.enabled
+        book["timeframe"] = cfg.timeframe
+        return book
+
+    @r.get("/crypto/signals")
+    def cr_signals(request: Request, limit: int = Query(100, ge=1, le=1000)):
+        return _rows(request, "select * from cr_signals order by bar_ts desc, created_at desc limit :l", {"l": limit})
+
+    @r.get("/crypto/runs")
+    def cr_runs(request: Request, limit: int = Query(30, ge=1, le=500)):
+        return _rows(request, "select * from cr_runs order by started_at desc limit :l", {"l": limit})
+
+    @r.post("/crypto/evaluate")
+    def cr_evaluate_now(request: Request):
+        """Evaluate the newest closed bar now, in the background (once per bar). Needs the firm runner."""
+        from orion.config.schema import CryptoConfig
+
+        runner = getattr(request.app.state, "runner", None)
+        if runner is None:
+            raise HTTPException(409, "The firm runner is not running in this process; start Orion with ./orion start")
+        if runner.crypto.market is None:
+            raise HTTPException(409, "No crypto OpenAlgo key is configured (ORION_CRYPTO_OPENALGO_API_KEY)")
+        cfg = CryptoConfig.model_validate(request.app.state.store.get("crypto").data)
+        if not runner.start_crypto_run(load_snapshot(request.app.state.store), cfg, datetime.now(IST), "manual",
+                                       monitor=True):
+            raise HTTPException(409, "A crypto run is already in progress")
+        return {"started": True}
+
     # -------------------------------------------------------------- post-results desk
     @r.get("/swing/book")
     def sw_book(request: Request):

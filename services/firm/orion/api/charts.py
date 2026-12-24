@@ -6,19 +6,29 @@ GET /api/chart/bars         OHLCV pages from OpenAlgo history, newest first page
                             3m/30m/4h/W/M are built from finer broker intervals; expired contracts fall back to
                             the recorder's candles
 GET /api/chart/quote        last price (the runner's live stream when it has a fresh tick, else OpenAlgo quotes)
+WS  /api/chart/stream       live ticks for one symbol, pushed from the runner's OpenAlgo WebSocket connection
 GET /api/chart/trades       paper trades on the symbol, or option trades written on it, for markers and levels
 Read-only, like everything that talks to OpenAlgo.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import threading
 from datetime import date, datetime, timedelta
 from typing import Any
 
 import pandas as pd
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import (
+    APIRouter,
+    HTTPException,
+    Query,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 
 from orion.config.snapshot import load_snapshot
 from orion.data.candles import IST, CandleStore, empty_bars, parse_history, resample
@@ -26,9 +36,13 @@ from orion.data.openalgo_client import OpenAlgoError, OpenAlgoReadClient
 from orion.data.recorder import exchanges_for
 from orion.firm.instruments import LiveExpiries, resolve
 
+from .auth import _user_from_cookies
 from .firm_routes import _rows
 
 log = logging.getLogger("orion.api.charts")
+
+#: Shortest gap between two pushes on one chart socket: ticks in between are folded into the next push.
+STREAM_MIN_GAP_S = 0.25
 
 #: Chart interval -> (broker interval it is built from, calendar days per page).
 INTERVALS: dict[str, tuple[str, int]] = {
@@ -287,6 +301,59 @@ def router() -> APIRouter:
             out["ltp"], out["streamed"] = streamed, True
         return out
 
+    @r.websocket("/stream")
+    async def stream(ws: WebSocket, symbol: str = Query(min_length=1, max_length=60),
+                     exchange: str = Query(min_length=2, max_length=12)):
+        """Push `{"type": "tick", "ltp", "volume", "at"}` for one symbol as OpenAlgo streams it. HTTP middleware
+        does not see WebSockets, so the session cookie is checked here. Close codes: 4401 not signed in (the
+        page's next REST call renews the cookie), 4503 no live stream on this server (poll /quote instead)."""
+        await ws.accept()
+        if ws.app.state.auth is not None and await asyncio.to_thread(_user_from_cookies, ws) is None:
+            await ws.close(code=4401)
+            return
+        quotes = getattr(getattr(ws.app.state, "runner", None), "quotes", None)
+        if quotes is None:
+            await ws.close(code=4503)
+            return
+        symbol, exchange = symbol.upper(), exchange.upper()
+        loop = asyncio.get_running_loop()
+        latest: dict[str, Any] = {}
+        wake = asyncio.Event()
+
+        def on_tick(s: str, e: str, data: dict) -> None:  # stream thread
+            if s == symbol and e == exchange:
+                latest["data"] = data
+                loop.call_soon_threadsafe(wake.set)
+
+        async def pump() -> None:
+            await ws.send_json({"type": "hello", "connected": quotes.connected})
+            ltp = quotes.last(symbol, exchange)
+            if ltp:
+                await ws.send_json({"type": "tick", "ltp": _price(ltp), "volume": None, "at": None})
+            while True:
+                await wake.wait()
+                wake.clear()
+                data = latest.get("data") or {}
+                await ws.send_json({"type": "tick", "ltp": _price(data.get("ltp")), "volume": _num(data.get("volume")),
+                                    "at": data.get("timestamp")})
+                await asyncio.sleep(STREAM_MIN_GAP_S)
+
+        async def drain() -> None:  # returns when the page goes away
+            with contextlib.suppress(WebSocketDisconnect):
+                while True:
+                    await ws.receive_text()
+
+        quotes.view(symbol, exchange)
+        quotes.listen(on_tick)
+        tasks = [asyncio.create_task(pump()), asyncio.create_task(drain())]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for t in tasks:
+                t.cancel()
+            quotes.unlisten(on_tick)
+            quotes.unview(symbol, exchange)
+
     @r.get("/trades")
     def trades(request: Request, symbol: str = Query(min_length=1, max_length=60),
                exchange: str = Query(min_length=2, max_length=12), underlying: str | None = None,
@@ -322,3 +389,16 @@ def router() -> APIRouter:
         return out
 
     return r
+
+
+def _num(v: Any) -> float | None:
+    try:
+        return float(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _price(v: Any) -> float | None:
+    """The broker streams float32 prices (25332.349609375); every instrument here ticks in paise or coarser."""
+    n = _num(v)
+    return round(n, 2) if n is not None else None

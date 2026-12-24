@@ -75,3 +75,45 @@ def test_marks_without_stream_are_rest_only():
     client = FakeClient(ltp=40.0)
     out = OpenAlgoMarket(client).marks([("X", "NSE", datetime(2026, 12, 23, 10))], datetime(2026, 12, 23, 11))
     assert out == {"X": (40.0, 40.0, 40.0)} and client.calls == [[("X", "NSE")]]
+
+
+def test_chart_views_are_counted_and_merged_with_the_watch_list():
+    import asyncio
+
+    class FakeWS:
+        def __init__(self):
+            self.sent = []
+
+        async def send(self, raw):
+            self.sent.append(json.loads(raw))
+
+    qs = connected_stream()
+    ws = FakeWS()
+    qs.watch([("A", "NFO")])
+    qs.view("NIFTY", "NSE_INDEX")
+    qs.view("NIFTY", "NSE_INDEX")
+    asyncio.run(qs._reconcile(ws))
+    assert qs._subscribed == {("A", "NFO"), ("NIFTY", "NSE_INDEX")}
+    qs.unview("NIFTY", "NSE_INDEX")  # a second tab still shows it
+    asyncio.run(qs._reconcile(ws))
+    assert ("NIFTY", "NSE_INDEX") in qs._subscribed
+    qs.unview("NIFTY", "NSE_INDEX")
+    asyncio.run(qs._reconcile(ws))
+    assert qs._subscribed == {("A", "NFO")}
+    assert ws.sent[-1]["action"] == "unsubscribe"
+
+
+def test_listeners_get_every_tick_and_a_broken_one_is_contained():
+    qs = connected_stream()
+    got = []
+
+    def bad(*_):
+        raise RuntimeError("boom")
+
+    qs.listen(bad)
+    qs.listen(lambda s, e, d: got.append((s, e, d["ltp"])))
+    qs.handle(tick(ltp=23.0))
+    assert got == [("RELIANCE29DEC261240PE", "NFO", 23.0)]
+    assert qs.last("RELIANCE29DEC261240PE", "NFO") == 23.0
+    qs.unlisten(bad)
+    assert len(qs._listeners) == 1

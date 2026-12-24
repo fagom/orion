@@ -40,9 +40,29 @@ export function DesksPage() {
             </div>
           </Link>
         ))}
+        <CryptoDeskCard />
       </div>
       <NewDeskDialog open={open} onOpenChange={setOpen} />
     </Page>
+  );
+}
+
+function CryptoDeskCard() {
+  const cfg = useConfig<{ enabled: boolean; symbols: string[]; timeframe: string; strategies: string[] }>("crypto");
+  const c = cfg.data;
+  if (!c) return null;
+  return (
+    <Link to="/crypto" className="flex flex-col gap-2 border border-border p-4 hover:border-orion-accent">
+      <div className="flex items-center gap-2">
+        <span className="font-medium">Crypto desk</span>
+        <span className="rounded bg-muted px-1.5 font-mono text-[10px] uppercase">crypto</span>
+        {!c.data.enabled && <span className="text-xs text-muted-foreground">disabled</span>}
+        <span className="ml-auto font-mono text-xs text-muted-foreground">v{c.version}</span>
+      </div>
+      <div className="font-mono text-xs text-muted-foreground">
+        {c.data.symbols.length} perpetuals · {c.data.timeframe} · rules: {c.data.strategies.join(", ")} · around the clock
+      </div>
+    </Link>
   );
 }
 

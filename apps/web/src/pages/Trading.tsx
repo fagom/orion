@@ -21,7 +21,7 @@ import {
 import { EmptyState, Page, SectionTitle } from "@/components/layout/Layout";
 import { DeskTable, RunnerPill } from "@/components/trading/Presence";
 import { Stat, StatStrip } from "@/components/trading/Stats";
-import { DecisionTable, Pnl, PositionTable, price, Side, StatusBadge } from "@/components/trading/bits";
+import { DecisionTable, deskHref, Pnl, PositionTable, price, setupLabel, Side, StatusBadge } from "@/components/trading/bits";
 import { cn, formatUsd, timeAgo } from "@/lib/utils";
 
 /** Whole rupees with Indian grouping, for compact sub-lines. */
@@ -216,21 +216,35 @@ export function DecisionDetailPage() {
   const p = d.position;
   const cost = d.agent_runs.reduce((s, r) => s + r.cost_usd, 0);
   const regime = (d.features.regime ?? {}) as Record<string, unknown>;
+  const crypto = d.exchange === "CRYPTO";
+  const f = d.features as Record<string, number | string | undefined>;
+  const coins = (lots: number | null | undefined) =>
+    crypto && f.lot_size ? ` (${+((lots ?? 0) * Number(f.lot_size)).toFixed(6)} ${d.symbol.replace(/USDFUT$/, "")})` : "";
 
   return (
-    <Page title={`${d.symbol} · ${d.setup.replaceAll("_", " ")}`}>
+    <Page title={`${d.symbol} · ${setupLabel(d.setup)}`}>
       <div className="grid grid-cols-1 gap-10 xl:grid-cols-[1fr_20rem]">
         <ol className="max-w-3xl">
           <TimelineItem
             icon={<Bot className="size-3.5 text-muted-foreground" />}
-            title={<>Scanner proposed <Side side={d.side} /> {d.proposed_qty} @ {price(d.entry)}</>}
+            title={crypto
+              ? <>{setupLabel(d.setup)} rule signalled <Side side={d.side} /> {d.proposed_qty} lots{coins(d.proposed_qty)} @ {price(d.entry)} USDT</>
+              : <>Scanner proposed <Side side={d.side} /> {d.proposed_qty} @ {price(d.entry)}</>}
             meta={new Date(d.created_at).toLocaleString("en-IN", { hour12: false })}
           >
-            <p className="text-sm text-muted-foreground">
-              Score <span className="font-mono text-foreground">{d.score}</span> (setup {d.score_parts.setup}, regime{" "}
-              {d.score_parts.regime}, higher timeframe {d.score_parts.htf}). Stop {price(d.stop)}, target {price(d.target)}.
-              Regime: {String(regime.regime ?? "unknown")}.
-            </p>
+            {crypto ? (
+              <p className="text-sm text-muted-foreground">
+                {String(f.reason ?? "")} on the {String(f.timeframe ?? "4h")} bar that closed at {price(Number(f.signal_close))}.
+                Stop {price(d.stop)} USDT ({`${f.atr != null ? `ATR ${price(Number(f.atr))}` : ""}`}); no fixed target: the trade
+                runs until the rule's exit signal or the stop. Prices are in USDT; P&L is converted at ₹{String(f.usdt_inr)} per USDT.
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Score <span className="font-mono text-foreground">{d.score}</span> (setup {d.score_parts.setup}, regime{" "}
+                {d.score_parts.regime}, higher timeframe {d.score_parts.htf}). Stop {price(d.stop)}, target {price(d.target)}.
+                Regime: {String(regime.regime ?? "unknown")}.
+              </p>
+            )}
           </TimelineItem>
 
           {steps.map((s, i) => (
@@ -247,7 +261,7 @@ export function DecisionDetailPage() {
           {d.gate && (
             <TimelineItem
               icon={d.gate.action === "block" ? <ShieldX className="size-4 text-pnl-down" /> : <ShieldCheck className="size-4 text-pnl-up" />}
-              title={`Risk gate: ${d.gate.action}`}
+              title={crypto ? `Sizing: ${d.gate.action === "block" ? "not taken" : "taken"}` : `Risk gate: ${d.gate.action}`}
               meta={d.gate.action === "block" ? undefined : `qty ${d.gate.qty}`}
             >
               {d.gate.reasons.length > 0 && <p className="text-sm text-muted-foreground">{d.gate.reasons.join(". ")}</p>}
@@ -262,7 +276,7 @@ export function DecisionDetailPage() {
           )}
 
           {p && (
-            <TimelineItem icon={<Wallet className="size-3.5 text-muted-foreground" />} title={`Filled ${p.qty} @ ${price(p.entry_price)}`} meta={new Date(p.opened_at).toLocaleTimeString("en-IN", { hour12: false })} />
+            <TimelineItem icon={<Wallet className="size-3.5 text-muted-foreground" />} title={`Filled ${p.qty}${crypto ? ` lots${coins(p.qty)}` : ""} @ ${price(p.entry_price)}${crypto ? " USDT (paper)" : ""}`} meta={new Date(p.opened_at).toLocaleString("en-IN", { hour12: false })} />
           )}
           {d.partials?.map((x) => (
             <TimelineItem
@@ -277,11 +291,11 @@ export function DecisionDetailPage() {
           {p?.closed_at && (
             <TimelineItem
               icon={<StatusDot reason={p.exit_reason} />}
-              title={<>Exit {p.exit_reason?.replace("_", " ")} @ {price(p.exit_price)} · <Pnl value={p.net_pnl} /></>}
-              meta={new Date(p.closed_at).toLocaleTimeString("en-IN", { hour12: false })}
+              title={<>Exit {p.exit_reason === "signal" ? "on the rule (trend over)" : p.exit_reason?.replace("_", " ")} @ {price(p.exit_price)} · <Pnl value={p.net_pnl} /></>}
+              meta={new Date(p.closed_at).toLocaleString("en-IN", { hour12: false })}
             >
               <p className="text-sm text-muted-foreground">
-                Gross <Pnl value={p.gross_pnl} /> − charges {price(p.charges)}
+                Gross <Pnl value={p.gross_pnl} /> − {crypto ? "exchange fees" : "charges"} {price(p.charges)}
               </p>
             </TimelineItem>
           )}
@@ -293,7 +307,8 @@ export function DecisionDetailPage() {
         <aside className="flex flex-col gap-6 text-sm">
           <Props title="Decision" rows={[
             ["Status", <StatusBadge key="s" status={d.status} />],
-            ["Desk", <Link key="d" to={`/desks/${d.desk_key}`} className="hover:underline">{d.desk_key}</Link>],
+            ["Desk", <Link key="d" to={deskHref(d.desk_key)} className="hover:underline">{crypto ? "Crypto desk" : d.desk_key}</Link>],
+            ...(crypto ? [["Chart", <Link key="c" to={`/charts?symbol=${d.symbol}&exchange=CRYPTO&interval=4h`} className="hover:underline">4h chart →</Link>] as [string, React.ReactNode]] : []),
             ...(d.scan_run_id ? [["Scan", <Link key="sc" to={`/scans/${d.scan_run_id}`} className="hover:underline">timeline →</Link>] as [string, React.ReactNode]] : []),
             ["Review mode", d.review.mode ?? "—"],
             ["Final qty", String(d.final_qty ?? 0)],

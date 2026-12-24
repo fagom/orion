@@ -18,8 +18,15 @@ const STATUS: Record<string, { label: string; token: string }> = {
   breakeven: { label: "Breakeven", token: "--status-trade-squared_off" },
   trail: { label: "Trailed out", token: "--status-trade-filled" },
   time: { label: "Time stop", token: "--status-trade-squared_off" },
+  signal: { label: "Trend over", token: "--status-trade-squared_off" },
   open: { label: "Open", token: "--status-trade-approved" },
 };
+
+const SETUP_LABEL: Record<string, string> = { donchian55: "Donchian 55", ema20_50: "EMA 20/50" };
+/** A setup key as people read it (crypto rules have their own names). */
+export const setupLabel = (setup: string) => SETUP_LABEL[setup] ?? setup.replaceAll("_", " ");
+/** Where a desk's page lives: the crypto desk has its own. */
+export const deskHref = (deskKey: string) => (deskKey === "crypto" ? "/crypto" : `/desks/${deskKey}`);
 
 /** One status vocabulary everywhere: a dot + label, never colour alone. */
 export function StatusBadge({ status }: { status: DecisionStatus | string }) {
@@ -92,7 +99,7 @@ export function DecisionTable({ rows, compact = false }: { rows: DecisionRow[]; 
           side={d.side}
           meta={<>
             {compact ? whenShort(d.created_at) : new Date(d.created_at).toLocaleString("en-IN", { hour12: false, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
-            {" · "}{d.setup.replaceAll("_", " ")} · score {d.score.toFixed(0)}
+            {" · "}{setupLabel(d.setup)}{d.exchange === "CRYPTO" ? " · crypto rule" : ` · score ${d.score.toFixed(0)}`}
             {!compact && <> · {qtyLabel(d.final_qty ?? d.proposed_qty, d.instrument)}</>}
           </>}
           status={d.status === "filled" && d.exit_reason ? d.exit_reason : d.status}
@@ -129,8 +136,8 @@ export function DecisionTable({ rows, compact = false }: { rows: DecisionRow[]; 
             <td>
               <Side side={d.side} />
             </td>
-            <td className="text-xs text-muted-foreground">{d.setup.replaceAll("_", " ")}</td>
-            <td className="text-right font-mono">{d.score.toFixed(1)}</td>
+            <td className="text-xs text-muted-foreground">{setupLabel(d.setup)}</td>
+            <td className="text-right font-mono">{d.exchange === "CRYPTO" ? <span className="text-xs text-muted-foreground">rule</span> : d.score.toFixed(1)}</td>
             {!compact && <td className="text-right font-mono">{qtyLabel(d.final_qty ?? d.proposed_qty, d.instrument)}</td>}
             <td className="pl-4">
               <StatusBadge status={d.status === "filled" && d.exit_reason ? d.exit_reason : d.status} />

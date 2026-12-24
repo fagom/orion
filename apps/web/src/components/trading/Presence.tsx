@@ -112,7 +112,7 @@ function DeskRow({ d }: { d: DeskStatus }) {
       <tr className="align-middle">
         <td className="py-3 pr-4">
           <div className="flex items-center gap-2">
-            <Link to={`/desks/${d.desk_key}`} className="truncate font-medium hover:underline">{d.name}</Link>
+            <Link to={d.page ?? `/desks/${d.desk_key}`} className="truncate font-medium hover:underline">{d.name}</Link>
             <span className="shrink-0 rounded bg-muted px-1.5 font-mono text-[10px] uppercase text-muted-foreground">
               {INSTRUMENT[d.instrument]} · {d.timeframe}
             </span>
@@ -139,10 +139,16 @@ function DeskRow({ d }: { d: DeskStatus }) {
         <td className="text-right font-mono tabular-nums">{d.decisions_today}</td>
         <td className="text-right font-mono tabular-nums">{d.filled_today}</td>
         <td className="text-right">
-          <Button size="sm" variant="ghost" disabled={scan.isPending || !d.enabled} onClick={() => scan.mutate()}
+{d.external ? (
+            <Button size="sm" variant="ghost" asChild title="Reads each bar on its own; open its page to read the last bar now">
+              <Link to={d.page ?? "/"}><Play className="size-3.5" /> Open</Link>
+            </Button>
+          ) : (
+                    <Button size="sm" variant="ghost" disabled={scan.isPending || !d.enabled} onClick={() => scan.mutate()}
                   title="Run one scan of this desk now">
             <Play className="size-3.5" /> {scan.isPending ? "Scanning" : "Scan"}
           </Button>
+          )}
         </td>
       </tr>
       {(scan.data || scan.error) && (

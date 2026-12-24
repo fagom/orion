@@ -18,6 +18,7 @@ import { Link } from "react-router-dom";
 
 import type { AgentStatus, DeskStatus, Journey, LiveEvent, Station } from "@/api/client";
 import { Countdown, statusLabel, useNow } from "@/components/trading/Presence";
+import { setupLabel } from "@/components/trading/bits";
 import { cn, formatInr, timeAgo } from "@/lib/utils";
 
 // ------------------------------------------------------------ vocabulary ---
@@ -236,7 +237,7 @@ function Lane({ j, animate, compact }: { j: Journey; animate: boolean; compact: 
         </div>
         {!compact && (
           <div className="truncate text-[11px] text-muted-foreground">
-            {clock(j.at).slice(0, 5)} · {j.desk} · {j.setup.replace("_", " ")}
+            {clock(j.at).slice(0, 5)} · {j.desk} · {setupLabel(j.setup)}
           </div>
         )}
       </div>

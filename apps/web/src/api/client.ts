@@ -567,6 +567,9 @@ export type DeskStatus = {
   filled_today: number;
   last_scan_at: string | null;
   doing: string | null;
+  /** Desks run outside the Indian engine (the crypto desk): their own page instead of /desks/:key. */
+  external?: boolean;
+  page?: string;
 };
 
 export type AgentStatusValue = "working" | "on_duty" | "scheduled" | "off_duty" | "unassigned" | "not_scheduled" | "disabled";

@@ -78,6 +78,11 @@ def summary(request: Request) -> dict:
             state = "closed"
         desks.append({"key": k, "name": d.name, "state": state, "trades": len(mine),
                       "open": sum(1 for p in mine if p["open"]), "pnl": round(sum(p["pnl"] for p in mine), 2)})
+    cr = desk_state.get("crypto")
+    if cr and cr.get("enabled"):
+        mine = [p for p in today_pos if p["desk_key"] == "crypto"]
+        desks.append({"key": "crypto", "name": cr["name"], "state": "live", "trades": len(mine),
+                      "open": sum(1 for p in mine if p["open"]), "pnl": round(sum(p["pnl"] for p in mine), 2)})
 
     closed = sorted((p for p in today_pos if not p["open"]), key=lambda p: p["closed_at"])
     curve, run = [], 0.0

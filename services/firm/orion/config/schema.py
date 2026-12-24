@@ -610,6 +610,9 @@ class CryptoConfig(ConfigModel):
     daily_loss_pct: float = param(2.0, label="Daily loss stop", help="No new entries for a rule once its losses "
                                   "since 00:00 UTC reach this % of its capital.", section="Capital", unit="%", ge=0.25,
                                   le=20, step=0.25, risk="increase")
+    usdt_inr: float = param(88.0, label="USDT to rupee rate", help="Converts crypto P&L to rupees on the shared "
+                            "Decisions, Positions and Floor pages. Prices stay in USDT.", section="Capital", unit="₹",
+                            ge=50, le=200, step=0.5)
     taker_fee_pct: float = param(0.05, label="Taker fee", section="Fills", unit="% per side", ge=0, le=1, step=0.01)
     half_spread_pct: float = param(0.02, label="Half-spread when no bid/ask", section="Fills", unit="%", ge=0,
                                    le=1, step=0.01)

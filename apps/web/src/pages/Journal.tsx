@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 
 import { type JournalEntry, useJournal, useJournalStats, useRunJournal } from "@/api/client";
 import { Page, SectionTitle } from "@/components/layout/Layout";
-import { Pnl, price, qtyLabel, Side, StatusBadge } from "@/components/trading/bits";
+import { Pnl, price, qtyLabel, setupLabel, Side, StatusBadge } from "@/components/trading/bits";
 import { Stat, StatStrip } from "@/components/trading/Stats";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -153,7 +153,7 @@ export function JournalPage() {
               {rows.map((r) => (
                 <tr key={`${r.desk_key}/${r.setup}`}>
                   <td className="py-2">{r.desk_key}</td>
-                  <td className="text-muted-foreground">{r.setup.replaceAll("_", " ")}</td>
+                  <td className="text-muted-foreground">{setupLabel(r.setup)}</td>
                   <td className="text-right font-mono tabular-nums">{r.trades}</td>
                   <td className="text-right font-mono tabular-nums">{r.trades ? Math.round((r.wins / r.trades) * 100) : 0}%</td>
                   <td className="text-right">{r.wins ? <Pnl value={r.avg_win} /> : <span className="text-muted-foreground">—</span>}</td>

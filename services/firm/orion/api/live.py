@@ -67,7 +67,7 @@ def build(request: Request, hours: int, limit: int) -> dict[str, Any]:
     # hours=0 means "today": since midnight IST, so a new session starts clean instead of replaying yesterday
     since = now.replace(hour=0, minute=0, second=0, microsecond=0) if hours == 0 else now - timedelta(hours=hours)
     agent_name = {k: a.name for k, a in snap.agents.items()}
-    desk_name = {k: d.name for k, d in snap.desks.items()}
+    desk_name = {k: d.name for k, d in snap.desks.items()} | {"crypto": "Crypto desk"}
     p = {"since": since, "n": limit}
     events: list[dict[str, Any]] = []
 

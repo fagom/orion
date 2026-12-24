@@ -42,8 +42,9 @@ class FakeReviewer:
     def __init__(self, outcome="approve", mult=1.0):
         self.outcome, self.mult, self.calls = outcome, mult, []
 
-    def review_signal(self, snap, key, facts, label=""):
+    def review_signal(self, snap, key, facts, label="", decision_id=None):
         self.calls.append(facts)
+        self.decision_ids = [*getattr(self, "decision_ids", []), decision_id]
         return ReviewStep(key, "review", self.outcome, self.mult, f"{self.outcome} for test", None)
 
 
@@ -106,6 +107,22 @@ def test_breakout_enters_sized_to_risk_then_exits_on_the_channel(clean_engine):
     assert [e["event"] for e in events] == ["entry"] * 3
     assert d.evaluate(CFG, SNAP, NOW).note == "already evaluated"
 
+    # the shared ledger shows the same: one scan, a filled decision per entry, rupee-priced positions on book crypto
+    scans = rows(clean_engine, "select * from scan_runs where desk_key = 'crypto'")
+    assert len(scans) == 1 and scans[0]["candidates"] == 3 and scans[0]["finished_at"] is not None
+    assert any("Donchian: long signal" in line for line in scans[0]["trace_summary"])
+    decs = rows(clean_engine, "select * from decisions where desk_key = 'crypto' order by symbol")
+    assert [x["status"] for x in decs] == ["filled"] * 3 and decs[0]["exchange"] == "CRYPTO"
+    assert decs[0]["review"]["mode"] == "agent" and decs[0]["review"]["steps"][0]["outcome"] == "approve"
+    assert str(decs[0]["scan_run_id"]) == str(scans[0]["id"]) and decs[0]["target"] is None
+    assert set(rv.decision_ids) == {str(x["id"]) for x in decs}                  # agent runs link to the decision
+    shared = rows(clean_engine, "select * from positions where book = 'crypto' order by symbol")
+    assert len(shared) == 3 and {str(x["id"]) for x in shared} == {str(x["id"]) for x in pos}
+    assert shared[0]["qty"] == round(float(p["qty"]) / 0.001) and float(shared[0]["multiplier"]) == pytest.approx(0.088)
+    assert {str(x["position_id"]) for x in decs} == {str(x["id"]) for x in shared}
+    from orion.firm.ledger import DbLedger
+    assert DbLedger(clean_engine).open_positions() == []          # the intraday engine never sees crypto positions
+
     # next bar closes far below the 27-bar exit channel: every position closes on the signal, with fees
     nxt = BAR + timedelta(hours=4)
     fm.frames = {s: pd.concat([bars_ending(103.0), bars_ending(95.0, n=1, end=nxt)]) for s in CFG.symbols}
@@ -119,6 +136,11 @@ def test_breakout_enters_sized_to_risk_then_exits_on_the_channel(clean_engine):
     assert events[-1]["event"] == "exit" and events[-1]["r"] < 0
     book = d.book(CFG)
     assert book["rules"][0]["trades"] == 3 and book["rules"][0]["realized"] < 0
+    sp = {str(x["id"]): x for x in rows(clean_engine, "select * from positions where book = 'crypto'")}
+    for c in closed:
+        x = sp[str(c["id"])]
+        assert x["exit_reason"] == "signal" and x["closed_at"] is not None
+        assert float(x["net_pnl"]) == pytest.approx(float(c["net_pnl"]) * CFG.usdt_inr, abs=0.02)   # rupees
 
 
 def test_monitor_closes_a_position_at_its_stop(clean_engine):
@@ -146,6 +168,7 @@ def test_review_outcomes(clean_engine, outcome, policy, status):
     d.evaluate(CFG, snap, NOW)
     sigs = rows(clean_engine, "select status, review from cr_signals")
     assert {s["status"] for s in sigs} == {status}
+    assert {x["status"] for x in rows(clean_engine, "select status from decisions")} == {status}
     if outcome == "reduce":
         p = rows(clean_engine, "select qty, entry_price, initial_stop from cr_positions limit 1")[0]
         risk = float(p["qty"]) * (float(p["entry_price"]) - float(p["initial_stop"]))
@@ -181,3 +204,28 @@ def test_book_endpoint(clean_engine):
         assert [x["strategy"] for x in r["rules"]] == ["donchian55", "ema20_50"] and r["open"] == []
         assert c.get("/api/crypto/signals").json() == [] and c.get("/api/crypto/runs").json() == []
         assert c.post("/api/crypto/evaluate").status_code == 409
+
+
+def test_shared_pages_list_the_crypto_desk_and_its_rupee_pnl(clean_engine, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from orion.api.app import create_app
+
+    monkeypatch.setattr("orion.data.openalgo_client.crypto_configured", lambda settings=None: True)
+    fm = FakeMarket({s: bars_ending(103.0) for s in CFG.symbols}, ltp=103.0)
+    d = desk(clean_engine, fm, None)
+    d.evaluate(CFG.model_copy(update={"use_agents": False}), None, NOW)
+    fm.ltp = 104.0
+    d.monitor(CFG, NOW + timedelta(minutes=1))
+    with TestClient(create_app(clean_engine, run_firm=False, auth=None)) as c:
+        desks = {x["desk_key"]: x for x in c.get("/api/desks/status").json()}
+        assert desks["crypto"]["in_session"] and desks["crypto"]["name"] == "Crypto desk"
+        agents = {a["key"]: a for a in c.get("/api/agents/status").json()}
+        assert agents["crypto-analyst"]["status"] == "on_duty"
+        assert "crypto" not in (agents.get("cio") or {}).get("desks", [])
+        st = c.get("/api/firm/status").json()
+        assert st["crypto"]["open_positions"] == 3 and st["crypto"]["unrealized_pnl"] > 0
+        assert st["open_positions"] >= 3
+        assert len(c.get("/api/positions?status=open").json()) == 3
+        assert any(e["desk"] == "crypto" for e in c.get("/api/live?hours=168").json()["events"])
+        assert c.get("/api/widget/summary").status_code == 200

@@ -233,7 +233,8 @@ class Reviewer:
             return ReviewStep(key, "risk_note", "error", 1.0, run.error or "failed", run.id)
         return ReviewStep(key, "risk_note", "note", 1.0, str(data.get("summary", "")), run.id)
 
-    def review_signal(self, snap: Snapshot, agent_key: str, facts: dict[str, Any], label: str = "") -> ReviewStep | None:
+    def review_signal(self, snap: Snapshot, agent_key: str, facts: dict[str, Any], label: str = "",
+                      decision_id: str | None = None) -> ReviewStep | None:
         """One agent's verdict on a signal from a desk outside the intraday engine (e.g. crypto). None when the agent is
         missing, disabled, agents are off or its budget is spent: the caller then follows its rule alone."""
         agent = snap.agents.get(agent_key)
@@ -243,7 +244,7 @@ class Reviewer:
             return None
         user = ("Review this signal. You may approve, reduce or reject it.\n\nFacts (JSON):\n"
                 + json.dumps(facts, indent=2, default=str))
-        run, data = self._call(snap, agent_key, agent, None, "review", user, VERDICT_SCHEMA, label=label)
+        run, data = self._call(snap, agent_key, agent, decision_id, "review", user, VERDICT_SCHEMA, label=label)
         if data is None:
             return ReviewStep(agent_key, "review", "error", 0.0, run.error or "failed", run.id)
         try:

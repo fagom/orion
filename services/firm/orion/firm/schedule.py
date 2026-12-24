@@ -76,10 +76,10 @@ def agent_duty(snap: Snapshot, agent_key: str, desks: dict[str, dict], now: date
     if a.role == "desk_analyst":
         mine = [k for k, d in desks.items() if d["analyst_agent"] == agent_key and d["enabled"]]
     elif a.role == "options_strategist":
-        mine = [k for k, d in desks.items() if d["enabled"] and snap.desks[k].instrument == "options"
-                and snap.desks[k].option_strategist]
-    elif a.role in ("cio", "risk_officer"):
-        mine = [k for k, d in desks.items() if d["enabled"]]
+        mine = [k for k, d in desks.items() if d["enabled"] and k in snap.desks
+                and snap.desks[k].instrument == "options" and snap.desks[k].option_strategist]
+    elif a.role in ("cio", "risk_officer"):  # the crypto desk escalates to neither
+        mine = [k for k, d in desks.items() if d["enabled"] and not d.get("external")]
     elif a.role == "journal":
         slots = sorted({snap.routines.eod_journal_time, snap.routines.evening_journal_time})
         upcoming = [s for s in slots if datetime.combine(now.date(), _hhmm(s), now.tzinfo) > now]

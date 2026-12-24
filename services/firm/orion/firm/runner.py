@@ -21,11 +21,14 @@ from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import Engine, text
 
-from orion.config.schema import AccountGuardConfig, LongTermConfig, RecorderConfig, SwingConfig, TrendConfig
+from orion.config.schema import (AccountGuardConfig, CryptoConfig, LongTermConfig, RecorderConfig, SwingConfig,
+                                 TrendConfig)
 from orion.config.snapshot import load_snapshot
 from orion.config.store import ConfigStore, seed_defaults
 from orion.data.candles import IST, CandleStore, interval_delta
-from orion.data.openalgo_client import OpenAlgoError, OpenAlgoReadClient
+from orion.crypto.desk import CryptoDesk, last_closed_bar
+from orion.crypto.live import live_market as crypto_market
+from orion.data.openalgo_client import OpenAlgoError, OpenAlgoReadClient, crypto_client, crypto_configured
 from orion.data.quote_stream import QuoteStream
 from orion.data.recorder import Recorder
 from orion.db import get_engine
@@ -179,6 +182,13 @@ class FirmRunner:
         self._sw_last_fill = datetime.min.replace(tzinfo=IST)
         self._sw_last_mark = datetime.min.replace(tzinfo=IST)
         self._sw_exited: date | None = None
+        # crypto trend desk: the second (crypto) OpenAlgo instance, 24/7, no holiday calendar
+        self.crypto_client = crypto_client() if crypto_configured() else None
+        self.crypto = CryptoDesk(self.engine, crypto_market(self.crypto_client) if self.crypto_client else None,
+                                 self.reviewer, on_event=self._crypto_event)
+        self._cr_thread: threading.Thread | None = None
+        self._cr_last_try = datetime.min.replace(tzinfo=IST)
+        self._cr_last_mon = datetime.min.replace(tzinfo=IST)
         self._lt_thread: threading.Thread | None = None
         self._last_lt_fill = datetime.min.replace(tzinfo=IST)
         self._last_lt_mark = datetime.min.replace(tzinfo=IST)
@@ -210,6 +220,8 @@ class FirmRunner:
         finally:
             self.status.running = False
             self.client.close()
+            if self.crypto_client is not None:
+                self.crypto_client.close()
             log.info("Orion firm runner stopped")
 
     def step(self, now: datetime) -> float:
@@ -270,6 +282,11 @@ class FirmRunner:
         sw_cfg = SwingConfig.model_validate(self.store.get("swing").data)
         if sw_cfg.enabled:
             self._swing(snap, sw_cfg, now, nse_session)
+
+        # 2b'. crypto trend desk: each 4h bar close, and stop checks every minute, around the clock
+        cr_cfg = CryptoConfig.model_validate(self.store.get("crypto").data)
+        if cr_cfg.enabled and self.crypto.market is not None:
+            self._crypto(snap, cr_cfg, now)
 
         # 2c. trade journal after each session closes (NSE, then MCX)
         for slot in (snap.routines.eod_journal_time, snap.routines.evening_journal_time):
@@ -434,6 +451,51 @@ class FirmRunner:
         self._sw_thread = threading.Thread(target=work, name="orion-swing", daemon=True)
         self._sw_thread.start()
         return True
+
+    def _crypto_event(self, event: dict) -> None:
+        if CryptoConfig.model_validate(self.store.get("crypto").data).alerts:
+            self.alerts.on_crypto(event)
+
+    def start_crypto_run(self, snap, cfg: CryptoConfig, now: datetime, trigger: str, *, evaluate: bool = True,
+                         monitor: bool = False) -> bool:
+        """Evaluate the newest closed bar and/or check stops, in the background, unless a run is in progress."""
+        if self._cr_thread is not None and self._cr_thread.is_alive():
+            return False
+        version = self.store.get("crypto").version
+
+        def work():
+            self.status.set_activity("desk:crypto", "reading 4h bars" if evaluate else "checking stops")
+            try:
+                if evaluate:
+                    res = self.crypto.evaluate(cfg, snap, now, trigger, version)
+                    if res.status != "succeeded" or res.signals:
+                        log.info("Crypto bar %s (%s): %s, %d signals%s", last_closed_bar(cfg, now), trigger,
+                                 res.status, res.signals, f" ({res.note})" if res.note else "")
+                if monitor:
+                    n = self.crypto.monitor(cfg, now)
+                    if n:
+                        log.info("Crypto: %d position(s) stopped out", n)
+            except Exception:  # never let the desk stop the runner
+                log.exception("Crypto desk step failed")
+            finally:
+                self.status.set_activity("desk:crypto", None)
+
+        self._cr_thread = threading.Thread(target=work, name="orion-crypto", daemon=True)
+        self._cr_thread.start()
+        return True
+
+    def _crypto(self, snap, cfg: CryptoConfig, now: datetime) -> None:
+        due_eval = (now - self._cr_last_try).total_seconds() >= 60
+        due_mon = (now - self._cr_last_mon).total_seconds() >= 60
+        if not (due_eval or due_mon):
+            return
+        if due_eval:
+            self._cr_last_try = now
+            due_eval = not self.crypto.evaluated(last_closed_bar(cfg, now))
+        if due_mon:
+            self._cr_last_mon = now
+        if due_eval or due_mon:
+            self.start_crypto_run(snap, cfg, now, "schedule", evaluate=due_eval, monitor=due_mon)
 
     def _swing_quote(self, symbol: str) -> dict | None:
         try:

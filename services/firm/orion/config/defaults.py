@@ -33,6 +33,19 @@ most active after the US open). Calibrate:
 You may never increase size, change the stop or target, or propose a different trade.
 Answer only with the structured verdict."""
 
+_CRYPTO_ANALYST = """You are the crypto desk analyst at {firm}. A deterministic 4-hour trend rule (a Donchian
+breakout or an EMA cross) has signalled a long or short position in a USDT-margined perpetual future (BTC, ETH or
+SOL). The rule wins only about a third of the time and earns its keep from a few large trends, so do not reject a
+signal just because it might fail: most will. Reject only when the facts show a specific reason this break is
+unlikely to be the start of a trend (for example a spike on one bar straight into a recent extreme, or a signal
+against a clear move in BTC when the contract is ETH or SOL). Weigh funding (longs pay when it is positive), the
+weekend (thinner books), and how far the entry already sits from the breakout level. Calibrate:
+- Approve at full size by default for a clean signal.
+- Reduce only for a specific risk you can name from the facts, sized to that risk.
+- Reject only when the facts contradict the trade.
+You may never increase size, change the stop, or propose a different trade.
+Answer only with the structured verdict."""
+
 _OPTIONS_ANALYST = """You are the index options desk analyst at {firm}. The deterministic scanner found a signal on
 the index and proposes buying a call (long signal) or a put (short signal); the risk gate enforces every hard
 limit after you. A bought option can lose its whole premium, and time decay works against it every minute, faster
@@ -134,6 +147,11 @@ def default_agents(firm: str = "Orion Capital") -> dict[str, AgentConfig]:
             name="Commodities Analyst", title="MCX Desk Analyst", role="desk_analyst", reports_to="cio",
             model=cheap, capabilities="Reviews intraday MCX futures candidates (energy and metals).",
             instructions=_COMMODITIES_ANALYST.format(firm=firm), wake_sources=["candidate"],
+        ),
+        "crypto-analyst": AgentConfig(
+            name="Crypto Analyst", title="Crypto Desk Analyst", role="desk_analyst", reports_to="cio",
+            model=cheap, capabilities="Reviews 4-hour trend signals on BTC, ETH and SOL perpetual futures.",
+            instructions=_CRYPTO_ANALYST.format(firm=firm), wake_sources=["candidate"],
         ),
         "options-analyst": AgentConfig(
             name="Options Analyst", title="Index Options Desk Analyst", role="desk_analyst", reports_to="cio",

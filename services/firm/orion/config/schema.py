@@ -575,6 +575,50 @@ class TrendConfig(ConfigModel):
 
 
 
+# ---------------------------------------------------------------- crypto ----
+
+CRYPTO_STRATEGIES = ("donchian55", "ema20_50")
+
+
+class CryptoConfig(ConfigModel):
+    """Crypto trend desk (paper): BTC / ETH / SOL perpetual futures on 4-hour bars, long and short, from the crypto
+    OpenAlgo instance. Two rules run side by side, each with its own book: a 55-bar Donchian breakout (exit on a
+    break of the opposite 27-bar channel) and an EMA 20/50 cross (exit on the opposite cross); both start with a
+    2 ATR stop. Research (2026-12-24, orion.backtest.crypto_research): Orion's intraday setups lost on crypto;
+    only 4h trend-following held up after fees, about +0.2R a trade, roughly 30% winners, lumpy."""
+
+    enabled: bool = param(True, label="Crypto desk", section="Desk", widget="toggle", risk="enable")
+    symbols: list[str] = param(default_factory=lambda: ["BTCUSDFUT", "ETHUSDFUT", "SOLUSDFUT"], label="Contracts",
+                               help="Perpetual futures on the crypto OpenAlgo (exchange CRYPTO).", section="Desk",
+                               widget="symbol-list")
+    strategies: list[str] = param(default_factory=lambda: list(CRYPTO_STRATEGIES), label="Rules",
+                                  help="donchian55 and/or ema20_50; each keeps its own paper book.", section="Desk")
+    timeframe: str = param("4h", label="Bar", section="Signal", widget="select")
+    donchian_bars: int = param(55, label="Donchian breakout", section="Signal", unit="bars", ge=10, le=200)
+    ema_fast: int = param(20, label="Fast EMA", section="Signal", unit="bars", ge=2, le=100)
+    ema_slow: int = param(50, label="Slow EMA", section="Signal", unit="bars", ge=5, le=300)
+    stop_atr: float = param(2.0, label="Initial stop", section="Exits", unit="ATR", ge=0.5, le=6, step=0.25)
+    capital_usdt: float = param(10_000, label="Capital per rule", help="Notional paper capital for each rule's "
+                                "book.", section="Capital", unit="USDT", ge=100, le=10_000_000, step=100,
+                                risk="increase")
+    risk_per_trade_pct: float = param(0.25, label="Risk per trade", help="Loss at the initial stop, as % of the "
+                                      "rule's capital plus its realised P&L. The research saw drawdowns of 17-28R.",
+                                      section="Capital", unit="%", ge=0.05, le=2, step=0.05, risk="increase")
+    max_leverage: float = param(3.0, label="Max notional", help="A position's notional is capped at this "
+                                "multiple of the rule's capital.", section="Capital", unit="× capital", ge=0.5, le=10,
+                                step=0.5, risk="increase")
+    daily_loss_pct: float = param(2.0, label="Daily loss stop", help="No new entries for a rule once its losses "
+                                  "since 00:00 UTC reach this % of its capital.", section="Capital", unit="%", ge=0.25,
+                                  le=20, step=0.25, risk="increase")
+    taker_fee_pct: float = param(0.05, label="Taker fee", section="Fills", unit="% per side", ge=0, le=1, step=0.01)
+    half_spread_pct: float = param(0.02, label="Half-spread when no bid/ask", section="Fills", unit="%", ge=0,
+                                   le=1, step=0.01)
+    settle_seconds: int = param(20, label="Read a bar this long after it closes", section="Schedule", unit="s",
+                                ge=0, le=600)
+    use_agents: bool = param(True, label="Crypto Analyst reviews entries", section="Review", widget="toggle")
+    alerts: bool = param(True, label="Push alerts on entries and exits", section="Review", widget="toggle")
+
+
 # ---------------------------------------------------------------- swing -----
 
 
@@ -1012,6 +1056,9 @@ KINDS: dict[str, Kind] = {
              "trading"),
         Kind("trend", TrendConfig, "Index trend",
              "Daily trend signal on NIFTY / BANKNIFTY, traded with in-the-money calls 30-75 days out.", True,
+             "trading"),
+        Kind("crypto", CryptoConfig, "Crypto desk",
+             "4-hour trend rules on BTC / ETH / SOL perpetuals from the crypto OpenAlgo, paper only.", True,
              "trading"),
         Kind("swing", SwingConfig, "Post-results desk",
              "Paper swing trades in stock options after quarterly results, from NSE's daily bhavcopy.", True,

@@ -920,6 +920,53 @@ export function useTrdEvaluateNow() {
   });
 }
 
+// ------------------------------------------------------------ crypto desk
+export type CrPosition = {
+  id: string; strategy: string; symbol: string; side: "BUY" | "SELL"; qty: number; status: "open" | "closed";
+  entry_price: number; entry_at: string; initial_stop: number; stop: number; last_price: number | null;
+  last_at: string | null; exit_price: number | null; exit_at: string | null; exit_reason: string | null;
+  gross_pnl: number | null; fees: number | null; net_pnl: number | null; unrealized?: number;
+};
+export type CrRule = {
+  strategy: string; capital: number; realized: number; unrealized: number; equity: number; trades: number;
+  wins: number; fees: number; open: number;
+};
+export type CrBook = {
+  rules: CrRule[]; open: CrPosition[]; closed: CrPosition[]; configured: boolean; enabled: boolean; timeframe: string;
+};
+export type CrSignal = {
+  id: string; bar_ts: string; symbol: string; strategy: string; action: "enter" | "exit"; side: "BUY" | "SELL";
+  reason: string | null; close: number | null; stop: number | null;
+  status: "pending" | "filled" | "done" | "skipped" | "vetoed" | "failed"; status_reason: string | null;
+  review: { mode?: string; outcome?: string; note?: string; agent_key?: string };
+};
+export type CrState = {
+  strategy: string; bar_ts: string; close: number; atr: number; entry: "BUY" | "SELL" | null; exit_long: boolean;
+  exit_short: boolean; stop: number | null; detail: Record<string, number>;
+};
+export type CrRun = {
+  id: string; started_at: string; finished_at: string | null; bar_ts: string; trigger: string;
+  status: "running" | "succeeded" | "failed" | "no_data"; signals: number; states: Record<string, CrState>;
+  notes: string[]; error: string | null;
+};
+
+export function useCrBook() {
+  return useQuery({ queryKey: ["cr", "book"], queryFn: () => request<CrBook>("/crypto/book"), refetchInterval: 30_000 });
+}
+export function useCrSignals() {
+  return useQuery({ queryKey: ["cr", "signals"], queryFn: () => request<CrSignal[]>("/crypto/signals"), refetchInterval: 30_000 });
+}
+export function useCrRuns() {
+  return useQuery({ queryKey: ["cr", "runs"], queryFn: () => request<CrRun[]>("/crypto/runs"), refetchInterval: 15_000 });
+}
+export function useCrEvaluateNow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request<{ started: boolean }>("/crypto/evaluate", { method: "POST" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["cr"] }),
+  });
+}
+
 // ------------------------------------------------------------ post-results desk
 export type SwPosition = {
   id: string; symbol: string; option_symbol: string; side: "CE" | "PE"; expiry: string; strike: number; lot: number;
@@ -1001,8 +1048,9 @@ export type ChartQuote = {
 };
 export type ChartTrade = {
   id: string;
-  source: "intraday" | "trend";
+  source: "intraday" | "trend" | "crypto";
   desk_key: string;
+  strategy?: string;
   symbol: string;
   side: "BUY" | "SELL";
   qty: number;

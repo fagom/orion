@@ -111,3 +111,28 @@ def test_stream_socket_closes_without_a_live_stream(clean_engine):
         with pytest.raises(WebSocketDisconnect) as e:
             ws.receive_json()
         assert e.value.code == 4503
+
+
+def test_crypto_goes_to_the_crypto_instance_and_skips_the_indian_stream(clean_engine):
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    from orion.api.app import create_app
+    from orion.api.charts import client_for, session_open
+    from orion.data.quote_stream import QuoteStream
+    from orion.settings import get_settings
+
+    with client_for("CRYPTO") as c:
+        assert c.host == get_settings().crypto_openalgo_host.rstrip("/")
+    with client_for("NSE") as c:
+        assert c.host == get_settings().openalgo_host.rstrip("/")
+    assert session_open("CRYPTO") == "05:30"
+    qs = QuoteStream("ws://unused", "key")
+    qs._connected = True
+    with TestClient(create_app(clean_engine, run_firm=False, auth=None)) as c:
+        c.app.state.runner = type("R", (), {"quotes": qs, "stop": lambda self: None})()
+        with c.websocket_connect("/api/chart/stream?symbol=BTCUSDFUT&exchange=CRYPTO") as ws:
+            with pytest.raises(WebSocketDisconnect) as e:
+                ws.receive_json()
+            assert e.value.code == 4503
+        assert qs._views == {}

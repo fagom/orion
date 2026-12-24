@@ -32,7 +32,12 @@ from fastapi import (
 
 from orion.config.snapshot import load_snapshot
 from orion.data.candles import IST, CandleStore, empty_bars, parse_history, resample
-from orion.data.openalgo_client import OpenAlgoError, OpenAlgoReadClient
+from orion.data.openalgo_client import (
+    OpenAlgoError,
+    OpenAlgoReadClient,
+    crypto_client,
+    crypto_configured,
+)
 from orion.data.recorder import exchanges_for
 from orion.firm.instruments import LiveExpiries, resolve
 
@@ -63,8 +68,17 @@ MINUTES = {"1m": 1, "3m": 3, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240}
 MAX_EMPTY_PAGES = 3
 
 
+CRYPTO = "CRYPTO"
+
+
 def session_open(exchange: str) -> str:
-    return "09:00" if exchange == "MCX" else "09:15"
+    """Where resampled buckets start. Crypto runs around the clock: buckets follow UTC (05:30 IST)."""
+    return "09:00" if exchange == "MCX" else "05:30" if exchange == CRYPTO else "09:15"
+
+
+def client_for(exchange: str) -> OpenAlgoReadClient:
+    """The crypto OpenAlgo instance for CRYPTO, the main one for everything else."""
+    return crypto_client() if exchange == CRYPTO else OpenAlgoReadClient()
 
 
 def build_interval(base: pd.DataFrame, interval: str, exchange: str) -> pd.DataFrame:
@@ -100,7 +114,7 @@ def _broker_bars(client: OpenAlgoReadClient, symbol: str, exchange: str, base: s
     if base == "D" and not bars.empty:
         bars.index = bars.index.normalize()  # brokers stamp daily bars at 00:00 UTC (05:30 IST) or midnight IST
         bars = bars[~bars.index.duplicated(keep="last")]
-    if base == "D" and today is not None and start <= today <= end:
+    if base == "D" and today is not None and start <= today <= end and exchange != CRYPTO:
         bars = _with_today(client, symbol, exchange, bars, today)
     return bars
 
@@ -244,11 +258,20 @@ def _followed(request: Request, now: datetime) -> list[dict[str, Any]]:
         _, opt_ex = exchanges_for(p["symbol"])
         add(p["option_symbol"], opt_ex, "Open positions", None, "Index trend", p["symbol"])
 
+    if crypto_configured():
+        try:
+            cr = request.app.state.store.get("crypto").data
+            if cr.get("enabled", True):
+                for name in cr.get("symbols") or []:
+                    add(name, CRYPTO, "Crypto", name.removesuffix("USDFUT") + " perpetual", "Crypto desk")
+        except Exception:
+            log.debug("no crypto config", exc_info=True)
+
     if snap.longterm is not None and snap.longterm.enabled:
         for name in snap.longterm.universe:
             add(name, "NSE", "Long-term", None, "Long-term book")
 
-    order = {"Indices": 0, "MCX futures": 1, "Open positions": 2, "Stocks": 3, "Long-term": 4}
+    order = {"Indices": 0, "MCX futures": 1, "Crypto": 2, "Open positions": 3, "Stocks": 4, "Long-term": 5}
     return sorted(items.values(), key=lambda i: (order.get(i["group"], 9), i["symbol"]))
 
 
@@ -271,7 +294,7 @@ def router() -> APIRouter:
         now = datetime.now(IST)
         before_dt = datetime.fromtimestamp(before / 1000, IST) if before else None
         try:
-            with OpenAlgoReadClient() as client:
+            with client_for(exchange.upper()) as client:
                 page, more, source = load_page(request.app.state.engine, client, symbol.upper(), exchange.upper(),
                                                interval, before_dt, now)
         except OpenAlgoError as e:
@@ -285,7 +308,7 @@ def router() -> APIRouter:
         symbol, exchange = symbol.upper(), exchange.upper()
         out: dict[str, Any] = {"symbol": symbol, "exchange": exchange, "at": datetime.now(IST).isoformat()}
         try:
-            with OpenAlgoReadClient() as client:
+            with client_for(exchange) as client:
                 q = client.quotes(symbol, exchange) or {}
         except OpenAlgoError as e:
             raise HTTPException(502, str(e)) from None
@@ -312,7 +335,7 @@ def router() -> APIRouter:
             await ws.close(code=4401)
             return
         quotes = getattr(getattr(ws.app.state, "runner", None), "quotes", None)
-        if quotes is None:
+        if quotes is None or exchange.upper() == CRYPTO:  # the stream is the Indian instance's; crypto polls /quote
             await ws.close(code=4503)
             return
         symbol, exchange = symbol.upper(), exchange.upper()
@@ -386,6 +409,14 @@ def router() -> APIRouter:
             on_chart = p["symbol"] == symbol
             out.append({**p, "source": "trend", "desk_key": "index-trend", "side": "BUY", "instrument": "options",
                         "on_chart": on_chart, "stop": None, "target": None})
+        if exchange == CRYPTO:
+            for p in _optional_rows(request, """
+                select id, strategy, symbol, side, qty, entry_price, stop, initial_stop, entry_at as opened_at,
+                       exit_at as closed_at, exit_price, exit_reason, net_pnl, last_price, status
+                from cr_positions where symbol = :s and (status = 'open' or entry_at >= :since)
+                order by entry_at""", {"s": symbol, "since": since}):
+                out.append({**p, "source": "crypto", "desk_key": f"crypto-{p['strategy']}", "exchange": CRYPTO,
+                            "instrument": "futures", "setup": p["strategy"], "on_chart": True, "target": None})
         return out
 
     return r

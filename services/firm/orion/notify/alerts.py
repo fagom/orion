@@ -43,6 +43,32 @@ def trade_alert(cfg: AlertsConfig, e: dict) -> dict | None:
     return None
 
 
+CRYPTO_RULES = {"donchian55": "Donchian", "ema20_50": "EMA 20/50"}
+CRYPTO_REASONS = {"stop": "Stop hit", "signal": "Trend over"}
+
+
+def _usdt(v: float, signed: bool = False) -> str:
+    return f"{v:+,.2f} USDT" if signed else f"{v:,.6g}"
+
+
+def crypto_alert(cfg: AlertsConfig, e: dict) -> dict | None:
+    """The notification for a crypto desk entry or exit (prices in USDT)."""
+    if not cfg.enabled:
+        return None
+    rule = CRYPTO_RULES.get(e.get("strategy", ""), e.get("strategy", ""))
+    coin = str(e["symbol"]).removesuffix("USDFUT")
+    tag = f"crypto-{e.get('position_id')}"
+    if e["event"] == "entry" and cfg.on_entry:
+        return {"title": f"Crypto · {e['side']} {coin} ({rule})",
+                "body": f"{e['qty']:g} @ {_usdt(e['price'])} · SL {_usdt(e['stop'])}", "url": "/crypto", "tag": tag}
+    if e["event"] == "exit" and cfg.on_exit:
+        r = f" ({e['r']:+.2f}R)" if e.get("r") is not None else ""
+        return {"title": f"Crypto · {coin} {_usdt(e['net_pnl'], signed=True)}{r}",
+                "body": f"{CRYPTO_REASONS.get(e.get('reason') or '', 'Closed')} · {rule} {e['side']} · "
+                        f"{_usdt(e['entry'])} → {_usdt(e['price'])}", "url": "/crypto", "tag": tag}
+    return None
+
+
 def halt_alert(cfg: AlertsConfig, reason: str, flattened: int) -> dict | None:
     if not cfg.enabled or not cfg.on_halt:
         return None
@@ -81,6 +107,12 @@ class TradeAlerts:
             self._send(trade_alert(self._cfg(), event))
         except Exception:
             log.exception("trade alert failed")
+
+    def on_crypto(self, event: dict) -> None:
+        try:
+            self._send(crypto_alert(self._cfg(), event))
+        except Exception:
+            log.exception("crypto alert failed")
 
     def on_halt(self, reason: str, flattened: int) -> None:
         try:

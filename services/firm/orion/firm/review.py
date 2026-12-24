@@ -233,6 +233,26 @@ class Reviewer:
             return ReviewStep(key, "risk_note", "error", 1.0, run.error or "failed", run.id)
         return ReviewStep(key, "risk_note", "note", 1.0, str(data.get("summary", "")), run.id)
 
+    def review_signal(self, snap: Snapshot, agent_key: str, facts: dict[str, Any], label: str = "") -> ReviewStep | None:
+        """One agent's verdict on a signal from a desk outside the intraday engine (e.g. crypto). None when the agent is
+        missing, disabled, agents are off or its budget is spent: the caller then follows its rule alone."""
+        agent = snap.agents.get(agent_key)
+        if agent is None or not agent.enabled or not snap.scoring.use_agents:
+            return None
+        if self._budget_exhausted(snap, agent_key, datetime.now().astimezone()):
+            return None
+        user = ("Review this signal. You may approve, reduce or reject it.\n\nFacts (JSON):\n"
+                + json.dumps(facts, indent=2, default=str))
+        run, data = self._call(snap, agent_key, agent, None, "review", user, VERDICT_SCHEMA, label=label)
+        if data is None:
+            return ReviewStep(agent_key, "review", "error", 0.0, run.error or "failed", run.id)
+        try:
+            v = Verdict.model_validate(data)
+        except ValidationError as e:
+            return ReviewStep(agent_key, "review", "error", 0.0, f"Invalid verdict: {e.errors()[0]['msg']}", run.id)
+        outcome, mult, note = self._apply_authority(agent, v)
+        return ReviewStep(agent_key, "review", outcome, mult, note, run.id)
+
     def select_option(self, snap: Snapshot, signal: dict[str, Any], table: str, eligible: set[str],
                       now: datetime) -> tuple[ReviewStep | None, StrikeChoice | None]:
         """The Options Strategist picks a contract from the eligible rows, or skips. Returns (None, None) when the

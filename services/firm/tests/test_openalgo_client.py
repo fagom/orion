@@ -62,3 +62,20 @@ def test_error_payload_raises(client):
     )
     with pytest.raises(OpenAlgoError, match="Invalid openalgo apikey"):
         client.quotes("SBIN", "NSE")
+
+
+def test_crypto_client_uses_its_own_host_and_key_and_the_same_allowlist():
+    import json
+
+    from orion.data.openalgo_client import crypto_client, crypto_configured
+
+    settings = Settings(openalgo_host=HOST, openalgo_api_key="main",  # type: ignore[arg-type]
+                        crypto_openalgo_host="https://crypto.test/", crypto_openalgo_api_key="ck")
+    assert crypto_configured(settings)
+    assert not crypto_configured(Settings(_env_file=None, openalgo_api_key="main"))  # type: ignore[arg-type,call-arg]
+    with respx.mock() as mock, crypto_client(settings) as c:
+        route = mock.post("https://crypto.test/api/v1/quotes").respond(json={"status": "success", "data": {"ltp": 1}})
+        assert c.quotes("BTCUSDFUT", "CRYPTO") == {"ltp": 1}
+        assert json.loads(route.calls.last.request.content)["apikey"] == "ck"
+        with pytest.raises(ForbiddenEndpointError):
+            c.call("placeorder", {})

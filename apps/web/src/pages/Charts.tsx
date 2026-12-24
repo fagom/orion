@@ -347,6 +347,7 @@ export function ChartsPage() {
     chart.setOffsetRightDistance(60);
 
     let timers: number[] = [];
+    let stopSocket = () => {};
     const loader: DataLoader = {
       getBars: async ({ type, symbol, period, callback }) => {
         const { exchange, sym } = splitTicker(symbol.ticker);
@@ -388,40 +389,93 @@ export function ChartsPage() {
         const { exchange, sym } = splitTicker(symbol.ticker);
         const iv = INTERVALS.find((i) => i.key === intervalOf(period))!;
         const push = (bar: KLineData) => callback(transform(rawRef.current).at(-1) ?? bar);
-        // Ticks: move the last bar (or start the next one) with the live price while the session runs.
+        // Ticks: move the last bar (or start the next one) with the live price. `volume` is the day's running
+        // total from the stream; its growth since the previous tick goes into the current bar.
+        stopSocket(); // a resubscribe without an unsubscribe must not leave the old socket open
+        let dayVolume: number | null = null;
+        const apply = (ltp: number | null | undefined, volume?: number | null) => {
+          const bars = rawRef.current;
+          const last = bars.at(-1);
+          if (!ltp || ltp <= 0 || !last) return false;
+          const added = volume != null && dayVolume != null && volume >= dayVolume ? volume - dayVolume : 0;
+          if (volume != null) dayVolume = volume;
+          const now = Date.now();
+          let sameBar: boolean;
+          let start = last.timestamp;
+          if (iv.key === "D") sameBar = istDay(now) === istDay(last.timestamp);
+          else if (iv.key === "W") sameBar = Math.floor((istDay(now) + 3) / 7) === Math.floor((istDay(last.timestamp) + 3) / 7);
+          else if (iv.key === "M") {
+            const a = new Date(now + IST_MS);
+            const b = new Date(last.timestamp + IST_MS);
+            sameBar = a.getUTCFullYear() === b.getUTCFullYear() && a.getUTCMonth() === b.getUTCMonth();
+          } else {
+            sameBar = now < last.timestamp + iv.ms;
+            start = last.timestamp + Math.floor((now - last.timestamp) / iv.ms) * iv.ms;
+          }
+          if (sameBar) {
+            bars[bars.length - 1] = {
+              ...last,
+              close: ltp,
+              high: Math.max(last.high, ltp),
+              low: Math.min(last.low, ltp),
+              volume: (last.volume ?? 0) + added,
+            };
+          } else {
+            if (["D", "W", "M"].includes(iv.key)) start = (istDay(now) * 86_400_000) - IST_MS;
+            bars.push({ timestamp: start, open: ltp, high: ltp, low: ltp, close: ltp, volume: added });
+          }
+          push(bars[bars.length - 1]!);
+          return true;
+        };
+        // Live ticks come over a WebSocket fed by the server's OpenAlgo stream. While it is down, poll instead.
+        let socket: WebSocket | null = null;
+        let socketLive = false;
+        let retry = 0;
+        let closed = false;
+        const connect = () => {
+          if (closed) return;
+          const proto = location.protocol === "https:" ? "wss" : "ws";
+          const ws = new WebSocket(`${proto}://${location.host}/api/chart/stream?symbol=${encodeURIComponent(sym)}&exchange=${encodeURIComponent(exchange)}`);
+          socket = ws;
+          ws.onmessage = (ev) => {
+            let msg: { type?: string; ltp?: number | null; volume?: number | null };
+            try {
+              msg = JSON.parse(ev.data as string);
+            } catch {
+              return;
+            }
+            if (msg.type === "hello") {
+              socketLive = true;
+              retry = 0;
+            } else if (msg.type === "tick" && chart.getSymbol()?.ticker === symbol.ticker && apply(msg.ltp, msg.volume)) {
+              refreshHeader({ streamed: true });
+            }
+          };
+          ws.onclose = (ev) => {
+            socketLive = false;
+            if (socket === ws) socket = null;
+            if (closed || ev.code === 4503) return; // no stream on this server: polling carries on
+            retry = Math.min(retry + 1, 6);
+            reconnectTimer = window.setTimeout(connect, 1000 * 2 ** (retry - 1));
+          };
+        };
+        let reconnectTimer = 0;
+        connect();
         const tick = async () => {
-          if (!sessionOpen(exchange) || document.hidden) return;
+          if (socketLive || !sessionOpen(exchange) || document.hidden) return;
           try {
             const q = await fetchChartQuote(sym, exchange);
             if (chart.getSymbol()?.ticker !== symbol.ticker) return;
-            const ltp = q.ltp;
-            const bars = rawRef.current;
-            const last = bars.at(-1);
-            if (!ltp || ltp <= 0 || !last) return;
-            const now = Date.now();
-            let sameBar: boolean;
-            let start = last.timestamp;
-            if (iv.key === "D") sameBar = istDay(now) === istDay(last.timestamp);
-            else if (iv.key === "W") sameBar = Math.floor((istDay(now) + 3) / 7) === Math.floor((istDay(last.timestamp) + 3) / 7);
-            else if (iv.key === "M") {
-              const a = new Date(now + IST_MS);
-              const b = new Date(last.timestamp + IST_MS);
-              sameBar = a.getUTCFullYear() === b.getUTCFullYear() && a.getUTCMonth() === b.getUTCMonth();
-            } else {
-              sameBar = now < last.timestamp + iv.ms;
-              start = last.timestamp + Math.floor((now - last.timestamp) / iv.ms) * iv.ms;
-            }
-            if (sameBar) {
-              bars[bars.length - 1] = { ...last, close: ltp, high: Math.max(last.high, ltp), low: Math.min(last.low, ltp) };
-            } else {
-              if (["D", "W", "M"].includes(iv.key)) start = (istDay(now) * 86_400_000) - IST_MS;
-              bars.push({ timestamp: start, open: ltp, high: ltp, low: ltp, close: ltp, volume: 0 });
-            }
-            push(bars[bars.length - 1]!);
-            refreshHeader(q);
+            if (apply(q.ltp)) refreshHeader(q);
           } catch {
             /* a missed tick is fine */
           }
+        };
+        stopSocket = () => {
+          closed = true;
+          window.clearTimeout(reconnectTimer);
+          socket?.close();
+          socket = null;
         };
         // Every minute, re-read the newest page so completed bars carry the broker's exact OHLC and volume.
         const resync = async () => {
@@ -450,6 +504,8 @@ export function ChartsPage() {
       unsubscribeBar: () => {
         timers.forEach((t) => window.clearInterval(t));
         timers = [];
+        stopSocket();
+        stopSocket = () => {};
       },
     };
     chart.setDataLoader(loader);
@@ -459,6 +515,7 @@ export function ChartsPage() {
     return () => {
       ro.disconnect();
       timers.forEach((t) => window.clearInterval(t));
+      stopSocket();
       dispose(el);
       chartRef.current = null;
     };

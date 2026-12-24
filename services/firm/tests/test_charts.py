@@ -1,6 +1,9 @@
+import json
+import time
 from datetime import date, datetime
 
 import pandas as pd
+import pytest
 
 from orion.api.charts import build_interval, load_page
 from orion.data.candles import IST, empty_bars
@@ -70,3 +73,41 @@ def test_older_pages_stop_before_the_oldest_bar_and_end_when_history_runs_out(mo
     none, more, _ = load_page(None, client, "NIFTY", "NSE_INDEX", "5m", oldest, now)
     assert none.empty and not more
     assert all(c[0] == "5m" for c in client.calls)
+
+
+def test_stream_socket_pushes_ticks_for_its_symbol_only(clean_engine):
+    from fastapi.testclient import TestClient
+
+    from orion.api.app import create_app
+    from orion.data.quote_stream import QuoteStream
+
+    qs = QuoteStream("ws://unused", "key")
+    qs._connected = True
+    with TestClient(create_app(clean_engine, run_firm=False, auth=None)) as c:
+        c.app.state.runner = type("R", (), {"quotes": qs, "stop": lambda self: None})()
+        with c.websocket_connect("/api/chart/stream?symbol=nifty&exchange=NSE_INDEX") as ws:
+            assert ws.receive_json() == {"type": "hello", "connected": True}
+            assert qs._views == {("NIFTY", "NSE_INDEX"): 1}
+            qs.handle(json.dumps({"type": "market_data", "symbol": "BANKNIFTY", "exchange": "NSE_INDEX",
+                                  "data": {"ltp": 50000}}))
+            qs.handle(json.dumps({"type": "market_data", "symbol": "NIFTY", "exchange": "NSE_INDEX",
+                                  "data": {"ltp": 26001.5, "volume": 10, "timestamp": 1}}))
+            assert ws.receive_json() == {"type": "tick", "ltp": 26001.5, "volume": 10.0, "at": 1}
+        for _ in range(50):
+            if not qs._views:
+                break
+            time.sleep(0.02)
+        assert qs._views == {} and qs._listeners == []
+
+
+def test_stream_socket_closes_without_a_live_stream(clean_engine):
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    from orion.api.app import create_app
+
+    with (TestClient(create_app(clean_engine, run_firm=False, auth=None)) as c,
+          c.websocket_connect("/api/chart/stream?symbol=NIFTY&exchange=NSE_INDEX") as ws):
+        with pytest.raises(WebSocketDisconnect) as e:
+            ws.receive_json()
+        assert e.value.code == 4503

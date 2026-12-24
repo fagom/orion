@@ -4,6 +4,9 @@ A background thread owns an asyncio loop that keeps one connection to the proxy:
 OpenAlgo API key, subscribes to the symbols the runner watches, and stores the latest LTP per symbol with the
 local time it arrived. Callers read `last()`, which returns None when a price is missing or older than
 `max_age_s`; the caller then falls back to REST. Nothing here blocks the trading loop.
+
+Charts share the same connection: `view()` adds a symbol for as long as a chart shows it (counted, so two
+tabs on one symbol subscribe once), and `listen()` hands every tick to a callback on the stream thread.
 """
 
 from __future__ import annotations
@@ -27,6 +30,8 @@ class QuoteStream:
         self.mode = mode
         self._lock = threading.Lock()
         self._watch: set[tuple[str, str]] = set()
+        self._views: dict[tuple[str, str], int] = {}  # chart viewers per pair
+        self._listeners: list = []
         self._subscribed: set[tuple[str, str]] = set()
         self._ticks: dict[tuple[str, str], tuple[float, float]] = {}  # (symbol, exchange) -> (ltp, monotonic)
         self._connected = False
@@ -48,6 +53,30 @@ class QuoteStream:
         """Replace the set of (symbol, exchange) pairs to stream. Cheap; the loop applies the change."""
         with self._lock:
             self._watch = {(s, e) for s, e in pairs}
+
+    def view(self, symbol: str, exchange: str) -> None:
+        """Stream a pair for a chart until the matching `unview()`, whatever the runner watches."""
+        with self._lock:
+            key = (symbol, exchange)
+            self._views[key] = self._views.get(key, 0) + 1
+
+    def unview(self, symbol: str, exchange: str) -> None:
+        with self._lock:
+            key = (symbol, exchange)
+            n = self._views.get(key, 0) - 1
+            if n > 0:
+                self._views[key] = n
+            else:
+                self._views.pop(key, None)
+
+    def listen(self, callback) -> None:
+        """Call `callback(symbol, exchange, data)` for every tick, on the stream thread. Keep it quick."""
+        with self._lock:
+            self._listeners = [*self._listeners, callback]
+
+    def unlisten(self, callback) -> None:
+        with self._lock:
+            self._listeners = [c for c in self._listeners if c is not callback]
 
     def last(self, symbol: str, exchange: str, max_age_s: float = 15.0) -> float | None:
         tick = self._ticks.get((symbol, exchange))
@@ -98,7 +127,7 @@ class QuoteStream:
 
     async def _reconcile(self, ws) -> None:
         with self._lock:
-            want = set(self._watch)
+            want = set(self._watch) | set(self._views)
         add = want - self._subscribed
         drop = self._subscribed - want
         if add:
@@ -127,10 +156,16 @@ class QuoteStream:
             return
         if msg.get("type") != "market_data":
             return
-        ltp = (msg.get("data") or {}).get("ltp")
+        data = msg.get("data") or {}
+        ltp = data.get("ltp")
         try:
             price = float(ltp)
         except (TypeError, ValueError):
             return
         if price > 0 and msg.get("symbol") and msg.get("exchange"):
             self._ticks[(msg["symbol"], msg["exchange"])] = (price, time.monotonic())
+            for callback in self._listeners:
+                try:
+                    callback(msg["symbol"], msg["exchange"], data)
+                except Exception:
+                    log.exception("quote listener failed")

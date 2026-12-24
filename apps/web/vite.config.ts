@@ -8,7 +8,7 @@ export default defineConfig({
   resolve: { alias: { "@": path.resolve(__dirname, "src") } },
   server: {
     port: 5180,
-    proxy: { "/api": process.env.ORION_API ?? "http://127.0.0.1:8100" },
+    proxy: { "/api": { target: process.env.ORION_API ?? "http://127.0.0.1:8100", ws: true } },
   },
   test: {
     environment: "jsdom",

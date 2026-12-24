@@ -139,3 +139,24 @@ def test_desk_stops_after_max_losing_trades():
     r = evaluate(trade(), book(losses_today=2), RISK, FIRM, SES, NOW)
     assert r.action == "block" and r.checks["desk_losses"] is False
     assert evaluate(trade(), book(losses_today=1), RISK, FIRM, SES, NOW).action == "allow"
+
+
+def option(qty=1, entry=1000.0, stop=600.0, multiplier=4.39):  # ~₹1,756 to the stop per lot, like a GOLDM option
+    return ProposedTrade("GOLDM29DEC26123500PE", "BUY", qty, entry, stop, multiplier, "options", "metals")
+
+
+@pytest.mark.parametrize("allowance,action,qty", [(0.0, "block", 0), (1.0, "allow", 1), (0.5, "block", 0)])
+def test_one_lot_allowance(allowance, action, qty):
+    # ₹3L desk at 0.5% risk = ₹1,500 budget; one lot risks ₹1,756 (0.59%)
+    r = evaluate(option(), book(capital=300_000), RISK, FIRM, SES, NOW, one_lot_max_risk_pct=allowance)
+    assert (r.action, r.qty) == (action, qty)
+    if action == "allow":
+        assert any("one-lot allowance" in x for x in r.reasons)
+
+
+def test_one_lot_allowance_never_adds_a_second_lot_or_touches_equity():
+    r = evaluate(option(qty=3), book(capital=300_000), RISK, FIRM, SES, NOW, one_lot_max_risk_pct=1.0)
+    assert (r.action, r.qty) == ("reduce", 1)
+    r = evaluate(trade(qty=1, entry=10_000, stop=8_000), book(capital=300_000), RISK, FIRM, SES, NOW,
+                 one_lot_max_risk_pct=1.0)
+    assert r.action == "block"

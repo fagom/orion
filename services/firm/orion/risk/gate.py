@@ -84,8 +84,10 @@ def _hhmm(s: str) -> time:
 
 def evaluate(
     trade: ProposedTrade, book: BookState, risk: RiskConfig, firm: FirmConfig, session: Session, now: datetime,
-    halt_reason: str | None = None,
+    halt_reason: str | None = None, one_lot_max_risk_pct: float = 0.0,
 ) -> GateResult:
+    """`one_lot_max_risk_pct` (the desk's one-lot allowance): when risk per trade rounds a futures or options
+    trade to zero lots, allow one lot if its loss at the stop stays within this % of the book."""
     checks: dict[str, bool] = {}
     reasons: list[str] = []
     futures = trade.instrument == "futures"
@@ -163,8 +165,12 @@ def evaluate(
             qty = limit
         checks[check] = True
 
-    cap("risk_per_trade", math.floor(book.capital * risk.risk_per_trade_pct / 100 / per_unit),
-        "Risk per trade caps size at {limit} {unit}")
+    by_risk = math.floor(book.capital * risk.risk_per_trade_pct / 100 / per_unit)
+    if by_risk < 1 and (futures or options) and 0 < per_unit <= book.capital * one_lot_max_risk_pct / 100:
+        reasons.append(f"One lot risks ₹{per_unit:,.0f}, over the {risk.risk_per_trade_pct:g}% risk budget but "
+                       f"within the desk's {one_lot_max_risk_pct:g}% one-lot allowance")
+        by_risk = 1
+    cap("risk_per_trade", by_risk, "Risk per trade caps size at {limit} {unit}")
     if options:
         cap("max_lots", risk.options_max_lots, "Max {limit} lots per position")
         cap("notional", math.floor(book.capital * risk.options_max_premium_pct / 100 / unit_notional),

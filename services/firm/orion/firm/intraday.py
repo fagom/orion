@@ -558,7 +558,8 @@ class IntradayEngine:
         trade = ProposedTrade(cand.symbol, cand.side, reviewed_qty, cand.entry, cand.stop, tradable.multiplier,
                               tradable.instrument, tradable.group)
         gate = evaluate(trade, book, snap.risk, snap.firm, snap.session(desk_key), now,
-                        halt_reason=self.ledger.day_halt(now.date()))
+                        halt_reason=self.ledger.day_halt(now.date()),
+                        one_lot_max_risk_pct=snap.desks[desk_key].one_lot_max_risk_pct)
         gate_d = gate.as_dict()
         if gate.action != "allow" and self.reviewer is not None:
             note = self.reviewer.explain_gate(snap, ctx, decision_id, gate_d)

@@ -427,6 +427,11 @@ class DeskConfig(ConfigModel):
         1, label="Lots per trade", help="Options desks buy this many lots per trade (the risk gate still caps the "
         "premium).", section="Options", unit="lots", ge=1, le=50, risk="increase",
     )
+    one_lot_max_risk_pct: float = param(
+        0, label="One-lot allowance", help="When the risk-per-trade rule rounds a futures or options trade to "
+        "zero lots, still take one lot if its loss at the stop is at most this % of the desk's capital. 0 is off.",
+        section="Limits", unit="%", ge=0, le=2.0, step=0.05, widget="slider", risk="increase",
+    )
     option_strategist: bool = param(
         True, label="Options Strategist picks the strike", help="Reads the option chain's Greeks, IV, decay and "
         "liquidity and picks the strike and expiry, or skips the trade. Off: the fixed Strike setting above.",

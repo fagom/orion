@@ -610,6 +610,10 @@ class CryptoConfig(ConfigModel):
     daily_loss_pct: float = param(2.0, label="Daily loss stop", help="No new entries for a rule once its losses "
                                   "since 00:00 UTC reach this % of its capital.", section="Capital", unit="%", ge=0.25,
                                   le=20, step=0.25, risk="increase")
+    funding: bool = param(True, label="Charge funding", help="Perpetual funding every 8 hours at the exchange's "
+                          "current rate: longs pay shorts when it is positive.", section="Fills", widget="toggle")
+    funding_hours_utc: list[int] = param(default_factory=lambda: [0, 8, 16], label="Funding times (UTC hours)",
+                                         section="Fills")
     usdt_inr: float = param(88.0, label="USDT to rupee rate", help="Converts crypto P&L to rupees on the shared "
                             "Decisions, Positions and Floor pages. Prices stay in USDT.", section="Capital", unit="₹",
                             ge=50, le=200, step=0.5)

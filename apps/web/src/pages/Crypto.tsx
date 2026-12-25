@@ -94,7 +94,8 @@ export function CryptoPage() {
         (exit on a break of the opposite {Math.floor((c?.donchian_bars ?? 55) / 2)}-bar channel) and an EMA{" "}
         {c?.ema_fast ?? 20}/{c?.ema_slow ?? 50} cross (exit on the opposite cross), long or short, with a{" "}
         {c?.stop_atr ?? 2} ATR initial stop checked every minute. Each trade risks {c?.risk_per_trade_pct ?? 0.25}% of its
-        book{c?.use_agents === false ? "" : " and the Crypto Analyst reviews every entry"}. In the 2023–26 research only 4h
+        book{c?.use_agents === false ? "" : " and the Crypto Analyst reviews every entry"}. Fills pay the taker fee, and
+        open positions pay or earn funding every 8 hours at CoinDCX's live rate. In the 2023–26 research only 4h
         trend-following survived fees: about +0.1 to +0.25R a trade, roughly 30% winners, paid for by a few big trends.
         {c && !c.enabled && <span className="ml-2 text-destructive">The desk is switched off in config.</span>}
         {b && !b.configured && (
@@ -109,7 +110,7 @@ export function CryptoPage() {
             key={r.strategy}
             label={RULES[r.strategy] ?? r.strategy}
             value={usdt(r.equity)}
-            sub={`${r.trades} trades${r.trades ? ` · ${Math.round((r.wins / r.trades) * 100)}% won` : ""} · realised ${usdt(r.realized)} · open ${usdt(r.unrealized)}`}
+            sub={`${r.trades} trades${r.trades ? ` · ${Math.round((r.wins / r.trades) * 100)}% won` : ""} · realised ${usdt(r.realized)} · open ${usdt(r.unrealized)} · fees ${usdt(r.fees)} · funding ${usdt(r.funding)}`}
           />
         ))}
       </StatStrip>
@@ -152,7 +153,7 @@ export function CryptoPage() {
           <thead className={HEAD}>
             <tr><th className={TH}>Contract</th><th className={TH}>Rule</th><th className={TH}>Side</th><th className={TH}>Qty</th>
               <th className={TH}>Entry</th><th className={TH}>Stop</th><th className={TH}>Last</th><th className={TH}>P&L</th>
-              <th className={TH}>Opened</th></tr>
+              <th className={TH}>Funding</th><th className={TH}>Opened</th></tr>
           </thead>
           <tbody>
             {b.open.map((p) => (
@@ -165,6 +166,7 @@ export function CryptoPage() {
                 <td className="font-mono">{px(p.stop)}</td>
                 <td className="font-mono">{px(p.last_price)}</td>
                 <td><Pnl value={p.unrealized ?? 0} /></td>
+                <td className="font-mono text-muted-foreground">{usdt(p.funding ?? 0)}</td>
                 <td className="text-muted-foreground">{timeAgo(p.entry_at)}</td>
               </tr>
             ))}
@@ -211,7 +213,8 @@ export function CryptoPage() {
         <table className="w-full text-sm">
           <thead className={HEAD}>
             <tr><th className={TH}>Contract</th><th className={TH}>Rule</th><th className={TH}>Side</th><th className={TH}>Entry</th>
-              <th className={TH}>Exit</th><th className={TH}>Net</th><th className={TH}>Why</th><th className={TH}>Closed</th></tr>
+              <th className={TH}>Exit</th><th className={TH}>Net</th><th className={TH}>Fees · funding</th><th className={TH}>Why</th>
+              <th className={TH}>Closed</th></tr>
           </thead>
           <tbody>
             {b.closed.map((p) => (
@@ -222,6 +225,7 @@ export function CryptoPage() {
                 <td className="font-mono">{px(p.entry_price)}</td>
                 <td className="font-mono">{px(p.exit_price)}</td>
                 <td><Pnl value={p.net_pnl ?? 0} /></td>
+                <td className="font-mono text-xs text-muted-foreground">{usdt(-(p.fees ?? 0))} · {usdt(p.funding ?? 0)}</td>
                 <td className="text-muted-foreground">{p.exit_reason === "stop" ? "stop hit" : "trend over"}</td>
                 <td className="text-muted-foreground">{p.exit_at ? timeAgo(p.exit_at) : "—"}</td>
               </tr>

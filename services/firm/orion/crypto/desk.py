@@ -48,6 +48,7 @@ RULE_TEXT = {
 Bars = Callable[[str, str, datetime, datetime], pd.DataFrame]   # symbol, interval, start, end -> UTC-indexed OHLCV
 Quote = Callable[[str], "dict[str, Any] | None"]                # symbol -> {ltp, bid, ask, ...}
 LotSize = Callable[[str], float]                                 # symbol -> minimum quantity step
+Funding = Callable[[str], "tuple[float, float] | None"]          # symbol -> (funding rate per interval, mark price)
 
 
 @dataclass
@@ -55,6 +56,7 @@ class Market:
     bars: Bars
     quote: Quote
     lot: LotSize
+    funding: Funding | None = None
 
 
 @dataclass
@@ -295,8 +297,11 @@ class CryptoDesk:
 
     # ------------------------------------------------------------------ every minute
     def monitor(self, cfg: CryptoConfig, now: datetime) -> int:
-        """Mark open positions and close those whose stop is hit. Returns how many closed."""
+        """Charge funding that has come due, mark open positions and close those whose stop is hit. Returns how many
+        closed."""
         closed = 0
+        if cfg.funding:
+            self.settle_funding(cfg, now)
         for p in self._open_all():
             q = self.market.quote(p["symbol"])
             ltp = _num(q.get("ltp")) if q else None
@@ -314,6 +319,48 @@ class CryptoDesk:
                 closed += bool(self._close(cfg, p, "stop", now, quote=q))
         return closed
 
+    def settle_funding(self, cfg: CryptoConfig, now: datetime) -> int:
+        """Book each funding settlement an open position was held through (entered before it, still open at it),
+        at the exchange's current rate: longs pay rate x notional at the mark, shorts receive it (and the reverse
+        when the rate is negative). Settlements missed while the firm was down are booked at the current rate."""
+        if self.market is None or self.market.funding is None:
+            return 0
+        booked = 0
+        rates: dict[str, tuple[float, float] | None] = {}
+        for p in self._open_all():
+            due = [t for t in _settlements(cfg, p["entry_at"], now) if t > p["entry_at"]]
+            if not due:
+                continue
+            with self.engine.connect() as c:
+                done = {r[0] for r in c.execute(text("select settled_at from cr_funding where position_id = :id"),
+                                                {"id": p["id"]})}
+            due = [t for t in due if t not in done]
+            if not due:
+                continue
+            sym = p["symbol"]
+            if sym not in rates:
+                try:
+                    rates[sym] = self.market.funding(sym)
+                except Exception:  # a missing rate waits for the next minute
+                    log.warning("Crypto: no funding rate for %s", sym, exc_info=True)
+                    rates[sym] = None
+            fr = rates[sym]
+            if fr is None:
+                continue
+            rate, mark = fr
+            qty, sign = float(p["qty"]), (1 if p["side"] == "BUY" else -1)
+            amount = round(-sign * rate * qty * mark, 8)
+            with self.engine.begin() as c:
+                for t in due:
+                    r = c.execute(text("""insert into cr_funding (position_id, settled_at, rate, mark_price, amount)
+                                          values (:id, :t, :r, :m, :a) on conflict do nothing returning id"""),
+                                  {"id": p["id"], "t": t, "r": rate, "m": mark, "a": amount}).first()
+                    if r is not None:
+                        c.execute(text("update cr_positions set funding = funding + :a where id = :id"),
+                                  {"a": amount, "id": p["id"]})
+                        booked += 1
+        return booked
+
     # ------------------------------------------------------------------ closing
     def _close(self, cfg: CryptoConfig, p, why: str, now: datetime, quote: dict | None = None) -> bool:
         q = quote or self.market.quote(p["symbol"])
@@ -324,7 +371,10 @@ class CryptoDesk:
         qty, entry = float(p["qty"]), float(p["entry_price"])
         gross = (px - entry) * qty if long else (entry - px) * qty
         fees = (entry + px) * qty * cfg.taker_fee_pct / 100
-        net = gross - fees
+        with self.engine.connect() as c:   # funding booked so far (the row passed in may predate the last one)
+            funding = float(c.execute(text("select funding from cr_positions where id = :id"),
+                                      {"id": p["id"]}).scalar_one() or 0)
+        net = gross - fees + funding
         with self.engine.begin() as c:
             c.execute(text("""update cr_positions set status = 'closed', exit_price = :px, exit_at = :t, exit_reason = :r,
                               gross_pnl = :g, fees = :f, net_pnl = :n, last_price = :px, last_at = :t
@@ -334,12 +384,13 @@ class CryptoDesk:
             rate = cfg.usdt_inr
             c.execute(text("""update positions set closed_at = :t, exit_price = :px, exit_reason = :r, gross_pnl = :g,
                               charges = :f, net_pnl = :n, last_price = :px, last_price_at = :t
-                              where id = :id and closed_at is null"""),
-                      {"px": px, "t": now, "r": why, "g": round(gross * rate, 2), "f": round(fees * rate, 2),
-                       "n": round(net * rate, 2), "id": p["id"]})
+                              where id = :id and closed_at is null"""),   # charges: fees plus funding paid
+                      {"px": px, "t": now, "r": why, "g": round(gross * rate, 2),
+                       "f": round((fees - funding) * rate, 2), "n": round(net * rate, 2), "id": p["id"]})
         risk = abs(entry - float(p["initial_stop"])) * qty
         self._emit({"event": "exit", "position_id": str(p["id"]), "strategy": p["strategy"], "symbol": p["symbol"],
                     "side": p["side"], "qty": qty, "entry": entry, "price": px, "net_pnl": round(net, 2),
+                    "funding": round(funding, 2),
                     "r": round(net / risk, 2) if risk else None, "reason": why})
         return True
 
@@ -352,16 +403,19 @@ class CryptoDesk:
                 "select * from cr_positions where status = 'closed' order by exit_at desc limit 200")).mappings()]
             stats = {r["strategy"]: dict(r) for r in c.execute(text("""
                 select strategy, count(*) trades, count(*) filter (where net_pnl > 0) wins,
-                       coalesce(sum(net_pnl), 0) realized, coalesce(sum(fees), 0) fees
+                       coalesce(sum(net_pnl), 0) realized, coalesce(sum(fees), 0) fees,
+                       coalesce(sum(funding), 0) funding
                 from cr_positions where status = 'closed' group by strategy""")).mappings()}
         rules = []
         for strat in cfg.strategies:
-            s = stats.get(strat, {"trades": 0, "wins": 0, "realized": 0, "fees": 0})
+            s = stats.get(strat, {"trades": 0, "wins": 0, "realized": 0, "fees": 0, "funding": 0})
+            accrued = sum(float(p["funding"] or 0) for p in open_ if p["strategy"] == strat)
             unreal = sum(_unrealized(p) for p in open_ if p["strategy"] == strat)
             realized = float(s["realized"])
             rules.append({"strategy": strat, "capital": cfg.capital_usdt, "realized": round(realized, 2),
                           "unrealized": round(unreal, 2), "equity": round(cfg.capital_usdt + realized + unreal, 2),
                           "trades": int(s["trades"]), "wins": int(s["wins"]), "fees": round(float(s["fees"]), 2),
+                          "funding": round(float(s["funding"]) + accrued, 2),
                           "open": sum(1 for p in open_ if p["strategy"] == strat)})
         for p in open_:
             p["unrealized"] = round(_unrealized(p), 2)
@@ -458,9 +512,24 @@ def _fill_price(q: dict | None, buying: bool, half_spread_pct: float) -> float |
 
 
 def _unrealized(p) -> float:
+    """Open P&L at the last mark, including funding booked so far (fees are charged at the close)."""
     last = float(p["last_price"] or p["entry_price"])
     entry, qty = float(p["entry_price"]), float(p["qty"])
-    return (last - entry) * qty if p["side"] == "BUY" else (entry - last) * qty
+    move = (last - entry) * qty if p["side"] == "BUY" else (entry - last) * qty
+    return move + float(p.get("funding") or 0)
+
+
+def _settlements(cfg: CryptoConfig, since: datetime, now: datetime) -> list[datetime]:
+    """Funding settlement times in (since, now], at the configured UTC hours."""
+    since, now = since.astimezone(UTC), now.astimezone(UTC)
+    out, day = [], since.replace(hour=0, minute=0, second=0, microsecond=0)
+    while day <= now:
+        for h in sorted(set(cfg.funding_hours_utc)):
+            t = day + timedelta(hours=h)
+            if since < t <= now:
+                out.append(t)
+        day += timedelta(days=1)
+    return out
 
 
 def _sig(v: Any) -> Any:

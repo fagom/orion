@@ -52,7 +52,7 @@ def clean_engine(engine):
             "truncate config_versions, config_entities, activity_log, candles, agent_runs, positions, decisions, "
             "account_snapshots, day_halts, journal_entries, app_users, widget_keys, push_subscriptions, lt_orders, lt_theses, lt_screens, lt_holdings, lt_runs, "
             "chain_snapshots, recorder_runs, trd_positions, trd_signals, trd_runs, "
-            "chain_snapshots, recorder_runs, sw_positions, sw_signals, sw_runs, cr_positions, cr_signals, cr_runs, "
+            "chain_snapshots, recorder_runs, sw_positions, sw_signals, sw_runs, cr_funding, cr_positions, cr_signals, cr_runs, "
             "scan_runs cascade"
         ))
     return engine

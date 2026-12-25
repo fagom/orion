@@ -929,10 +929,12 @@ export type CrPosition = {
   entry_price: number; entry_at: string; initial_stop: number; stop: number; last_price: number | null;
   last_at: string | null; exit_price: number | null; exit_at: string | null; exit_reason: string | null;
   gross_pnl: number | null; fees: number | null; net_pnl: number | null; unrealized?: number;
+  /** Perpetual funding booked so far, in USDT: negative when the position paid. */
+  funding: number;
 };
 export type CrRule = {
   strategy: string; capital: number; realized: number; unrealized: number; equity: number; trades: number;
-  wins: number; fees: number; open: number;
+  wins: number; fees: number; funding: number; open: number;
 };
 export type CrBook = {
   rules: CrRule[]; open: CrPosition[]; closed: CrPosition[]; configured: boolean; enabled: boolean; timeframe: string;

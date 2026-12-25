@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from datetime import datetime, timedelta
 
+import httpx
 import pandas as pd
 
 from orion.backtest.crypto_research import to_frame
@@ -13,9 +16,43 @@ from orion.data.openalgo_client import OpenAlgoError, OpenAlgoReadClient
 
 log = logging.getLogger("orion.crypto")
 EXCHANGE = "CRYPTO"
+#: CoinDCX's public futures ticker (no account, no key): current funding rate `fr` and mark price `mp` per contract.
+#: OpenAlgo does not expose funding, so the desk reads it here.
+COINDCX_FUTURES = "https://public.coindcx.com/market_data/v3/current_prices/futures/rt"
 
 
-def live_market(client: OpenAlgoReadClient) -> Market:
+def coindcx_pair(symbol: str) -> str:
+    """OpenAlgo's BTCUSDFUT -> CoinDCX's B-BTC_USDT."""
+    return f"B-{symbol.removesuffix('USDFUT').removesuffix('USDTFUT')}_USDT"
+
+
+class FundingRates:
+    """Funding rate and mark price per contract, fetched at most once a minute."""
+
+    def __init__(self, url: str = COINDCX_FUTURES, transport: httpx.BaseTransport | None = None, ttl: float = 60):
+        self.url, self.ttl = url, ttl
+        self._http = httpx.Client(timeout=10, transport=transport)
+        self._prices: dict = {}
+        self._at = 0.0
+        self._lock = threading.Lock()
+
+    def __call__(self, symbol: str) -> tuple[float, float] | None:
+        with self._lock:
+            if time.monotonic() - self._at > self.ttl:
+                r = self._http.get(self.url)
+                r.raise_for_status()
+                body = r.json()
+                self._prices = body.get("prices", body) if isinstance(body, dict) else {}
+                self._at = time.monotonic()
+            row = self._prices.get(coindcx_pair(symbol)) or {}
+        try:
+            rate, mark = float(row["fr"]), float(row.get("mp") or row["ls"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return (rate, mark) if mark > 0 else None
+
+
+def live_market(client: OpenAlgoReadClient, funding: FundingRates | None = None) -> Market:
     lots: dict[str, float] = {}
 
     def bars(sym: str, interval: str, start: datetime, end: datetime) -> pd.DataFrame:
@@ -42,4 +79,4 @@ def live_market(client: OpenAlgoReadClient) -> Market:
                 return 0.0
         return lots[sym]
 
-    return Market(bars, quote, lot)
+    return Market(bars, quote, lot, funding if funding is not None else FundingRates())

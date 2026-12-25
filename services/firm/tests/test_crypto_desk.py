@@ -229,3 +229,38 @@ def test_shared_pages_list_the_crypto_desk_and_its_rupee_pnl(clean_engine, monke
         assert len(c.get("/api/positions?status=open").json()) == 3
         assert any(e["desk"] == "crypto" for e in c.get("/api/live?hours=168").json()["events"])
         assert c.get("/api/widget/summary").status_code == 200
+
+
+def test_funding_is_charged_at_each_settlement_held_through(clean_engine):
+    import httpx
+
+    from orion.crypto.live import FundingRates, coindcx_pair
+
+    assert coindcx_pair("BTCUSDFUT") == "B-BTC_USDT"
+    fm = FakeMarket({s: bars_ending(103.0) for s in CFG.symbols}, ltp=103.0)
+    m = fm.market()
+    body = {"prices": {coindcx_pair(s): {"fr": 0.0001, "mp": 100.0, "ls": 99.0} for s in CFG.symbols}}
+    m.funding = FundingRates(transport=httpx.MockTransport(lambda req: httpx.Response(200, json=body)))
+    d = CryptoDesk(clean_engine, m, None)
+    cfg = CFG.model_copy(update={"use_agents": False})
+    d.evaluate(cfg, None, NOW)                                   # entered at NOW (00:00:30 UTC + 4h bar)
+    entry_at = rows(clean_engine, "select entry_at from cr_positions limit 1")[0]["entry_at"]
+    first = entry_at.replace(minute=0, second=0, microsecond=0) + timedelta(hours=8 - entry_at.hour % 8)
+    assert d.settle_funding(cfg, first - timedelta(minutes=1)) == 0
+    assert d.settle_funding(cfg, first + timedelta(minutes=1)) == 3          # one per position
+    assert d.settle_funding(cfg, first + timedelta(minutes=2)) == 0          # never twice
+    p = rows(clean_engine, "select * from cr_positions where symbol = 'BTCUSDFUT'")[0]
+    assert float(p["funding"]) == pytest.approx(-0.0001 * float(p["qty"]) * 100.0)   # a long pays a positive rate
+    # down for a day: the missed settlements are booked once each
+    assert d.settle_funding(cfg, first + timedelta(hours=24, minutes=1)) == 9
+    p = rows(clean_engine, "select * from cr_positions where symbol = 'BTCUSDFUT'")[0]
+    paid = float(p["funding"])
+    assert paid == pytest.approx(-4 * 0.0001 * float(p["qty"]) * 100.0)
+    # the close nets it in, in USDT and in the shared rupee ledger
+    fm.ltp = float(p["stop"]) - 0.1
+    d.monitor(cfg.model_copy(update={"funding": False}), first + timedelta(hours=25))
+    c = rows(clean_engine, "select * from cr_positions where symbol = 'BTCUSDFUT'")[0]
+    assert float(c["net_pnl"]) == pytest.approx(float(c["gross_pnl"]) - float(c["fees"]) + paid, abs=1e-3)
+    sp = rows(clean_engine, f"select * from positions where id = '{c['id']}'")[0]
+    assert float(sp["charges"]) == pytest.approx((float(c["fees"]) - paid) * cfg.usdt_inr, abs=0.02)
+    assert d.book(cfg)["rules"][0]["funding"] == pytest.approx(3 * paid, abs=0.01)   # rounded to cents

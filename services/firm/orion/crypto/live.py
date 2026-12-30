@@ -33,7 +33,7 @@ class FundingRates:
         self.url, self.ttl = url, ttl
         self._http = httpx.Client(timeout=10, transport=transport)
         self._prices: dict = {}
-        self._at = 0.0
+        self._at = float("-inf")  # never fetched; 0.0 would look fresh just after the machine boots
         self._lock = threading.Lock()
 
     def __call__(self, symbol: str) -> tuple[float, float] | None:

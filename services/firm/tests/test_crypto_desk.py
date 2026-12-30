@@ -233,6 +233,17 @@ def test_shared_pages_list_the_crypto_desk_and_its_rupee_pnl(clean_engine, monke
         assert widget.status_code == 200 and "crypto" in {x["key"] for x in widget.json()["desks"]}
 
 
+def test_funding_rates_are_fetched_even_just_after_boot(monkeypatch):
+    import httpx
+
+    from orion.crypto import live
+
+    monkeypatch.setattr(live.time, "monotonic", lambda: 20.0)
+    body = {"prices": {"B-BTC_USDT": {"fr": 0.0001, "mp": 100.0}}}
+    rates = live.FundingRates(transport=httpx.MockTransport(lambda req: httpx.Response(200, json=body)))
+    assert rates("BTCUSDFUT") == (0.0001, 100.0)
+
+
 def test_funding_is_charged_at_each_settlement_held_through(clean_engine):
     import httpx
 

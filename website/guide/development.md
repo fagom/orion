@@ -12,6 +12,9 @@ services/firm/            Python core (FastAPI, SQLAlchemy, pandas, openalgo.ta,
   orion/paper/            paper fills and Indian charges
   orion/notify/           web push alerts
   orion/longterm/         screen, sizing, research/PM desk
+  orion/trend/            index trend desk
+  orion/swing/            post-results desk
+  orion/crypto/           crypto trend desk
   orion/backtest/         session replay, strategy research
   orion/llm/              agent gateway (structured verdicts, budgets, cost tracking)
 apps/web/                 dashboard (React 19, Vite, Tailwind v4, TanStack Query)

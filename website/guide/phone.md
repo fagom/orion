@@ -2,13 +2,14 @@
 
 ## Install the app
 
-The dashboard is a responsive web app: tables become cards, the sidebar becomes a drawer. On iPhone, open your
+The dashboard is a responsive web app: tables become cards and the six menus move to a
+bar at the bottom. On iPhone, open your
 Orion URL in Safari → **Share → Add to Home Screen**. It then opens full-screen like an app, and it can receive
 push alerts.
 
 ## Trade alerts
 
-**Alerts** in the sidebar turns on web push for the device you are on (on iPhone, from the Home Screen app;
+**Settings → Alerts** turns on web push for the device you are on (on iPhone, from the Home Screen app;
 iOS 16.4 or later).
 
 - Choose which desks alert you, and whether to be told on **entries**, **exits** and **day halts**.
@@ -20,7 +21,7 @@ than your browser's push service.
 
 ## Home-screen widget (iPhone)
 
-**Phone widget** in the sidebar creates a read-only key and a script for the free
+**Settings → Phone widget** creates a read-only key and a script for the free
 [Scriptable](https://scriptable.app) app. Add a Scriptable widget to your Home Screen and pick the script.
 
 | Size | Shows |

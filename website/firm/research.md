@@ -18,7 +18,7 @@ uv run python -m orion.backtest.replay --desk index-options --from 2026-11-11 --
 Setups × timeframes × exits, with a train/test split by date:
 
 ```sh
-uv run python -m orion.backtest.research --desk mcx-futures --from 2026-10-19 --to 2026-12-01 \
+uv run python -m orion.backtest.research --desk mcx-options --from 2026-10-19 --to 2026-12-01 \
     --timeframes 5m,15m --setups ema_pullback,fvg,liquidity_sweep --exits fixed,be1,trail,time --train 0.5
 ```
 

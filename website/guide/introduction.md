@@ -1,13 +1,13 @@
 # Introduction
 
-Orion is an agent-run **paper** trading firm for Indian markets. It trades NSE/BSE index options, MCX
-commodity options and futures, and runs a long-term investing book. Intraday cash equities are supported too.
+Orion is an agent-run **paper** trading firm for Indian markets. It trades index, stock and MCX
+commodity options, runs trend desks on indices and crypto, and keeps a long-term investing book.
 
 Every decision is **proposed by deterministic code**, **reviewed by LLM agents** arranged like a firm (desk
 analysts, an Options Strategist, a CIO, a risk officer), **checked by a hard risk gate**, and **filled on paper**.
 Every step is recorded and shown on the dashboard.
 
-![The trading floor](/screenshots/floor.png){.shot}
+![The Overview page](/screenshots/overview.png){.shot}
 
 ::: warning Not investment advice
 Orion is a research and paper-trading tool. Its results are simulations with modelled fills and charges, and

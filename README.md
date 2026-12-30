@@ -2,8 +2,8 @@
 
 <img src="apps/web/public/icon-512.png" width="72" align="right" alt="Orion logo" />
 
-An agent-run **paper** trading firm for Indian markets. Orion trades stocks intraday, NSE/BSE index options and
-MCX futures, and runs a long-term investing book. Every decision is proposed by deterministic code, reviewed by
+An agent-run **paper** trading firm for Indian markets. Orion trades index, stock and MCX commodity options, runs
+trend desks on indices and crypto, and keeps a long-term investing book. Every decision is proposed by deterministic code, reviewed by
 LLM agents arranged like a firm (desk analysts, a CIO, a risk officer), checked by a hard risk gate, and filled
 on paper. Every step is recorded and shown on the dashboard.
 
@@ -11,7 +11,7 @@ Market data comes from your own [OpenAlgo](https://github.com/marketcalls/openal
 ever **reads** from it. No order ever reaches a broker: Orion cannot place, modify or cancel orders. The look
 and the org-chart idea come from [Paperclip](https://github.com/paperclipai/paperclip).
 
-![Floor](docs/screenshots/floor.png)
+![Overview](docs/screenshots/overview.png)
 
 **Documentation:** https://fagom.github.io/orion/
 
@@ -112,13 +112,19 @@ Orion and OpenAlgo can run on the same machine (that is how the reference deploy
 A desk is a configured trading book: instrument type, exchange, watchlist, session, timeframe, setups, exits,
 capital and its analyst agent.
 
-| Desk | Instrument | Universe | Session | Bars | Default setup and exit |
+| Desk | Instrument | Universe | Session (IST) | Bars | Entry and exit |
 |---|---|---|---|---|---|
-| **Large-cap Intraday** (off by default in the reference deployment) | Cash equities (MIS) | 20 liquid NSE large caps | 09:15–15:30, last entry 15:00 | 5m | EMA pullback |
-| **Index Options** | Buys 1 lot of a call/put on the index signal | NIFTY, BANKNIFTY, FINNIFTY, SENSEX | 09:15–15:30 | 5m | EMA pullback, 2 ATR stop, partial at 1R, trailing exit |
-| **MCX Options** | Buys 1 lot of a call/put on the commodity future's signal (minis offered too) | CRUDEOIL (+CRUDEOILM), NATURALGAS (+NATURALGASM), GOLDM, SILVERM | 17:00–23:30 | 15m | EMA pullback, 2 ATR stop, breakeven at 1R, then a trailing stop 0.75R behind the best price |
-| **MCX Futures** | Commodity futures | CRUDEOIL, NATURALGAS, GOLDM, SILVERM | 17:00–23:30 | 15m | EMA pullback, 2 ATR stop, breakeven at 1R, then a trailing stop 0.75R behind the best price |
+| **Index Options** | Buys 1 lot of a call/put on the index signal | NIFTY, BANKNIFTY, FINNIFTY, SENSEX | 09:15–15:30, last entry 14:30 | 15m | EMA pullback; stop, target and square-off at 15:15 |
+| **Stock Options** | Buys 1 lot of a monthly call/put on the stock's signal | 12 liquid F&O stocks | 09:15–15:30, last entry 14:30 | 15m | EMA pullback; tighter liquidity floors than the index desk |
+| **MCX Options** | Buys 1 lot of a call/put on the commodity future's signal (minis offered too) | CRUDEOIL (+CRUDEOILM), NATURALGAS (+NATURALGASM), GOLDM, SILVERM | 09:00–23:30, last entry 22:45 | 15m | EMA pullback, 2 ATR stop, breakeven at 1R, then a trailing stop 0.75R behind the best price |
+| **Crypto** | Perpetual futures, long and short | BTC, ETH, SOL | Around the clock | 4h | Two rules side by side: 55-bar Donchian breakout and EMA 20/50 cross, both with a 2 ATR stop |
+| **Index Trend** | In-the-money index calls, 30–75 days out | NIFTY, BANKNIFTY | Signal after the close, trade at 15:15 the next session | Daily | 10-day average above the 50-day; exit when the trend ends or 3 ATR below the best close |
+| **Post-results** | At-the-money monthly option on a stock | Most liquid F&O stocks | Nightly scan from 19:00, entry 09:20 | Daily | Follows the results-day reaction; held 5 sessions |
 | **Long-term** | Delivery equities | 50 large caps | Weekly rebalance | Daily | Screen → research → PM (see below) |
+
+These are the shipped defaults; every value is editable on the dashboard. The Crypto desk needs a second OpenAlgo
+instance connected to a crypto broker (`ORION_CRYPTO_OPENALGO_HOST`, `ORION_CRYPTO_OPENALGO_API_KEY`); without a key
+it stays off. Its prices are in USDT, and its P&L is converted to rupees at a configured rate on the shared pages.
 
 The options desks trade the **underlying's** signal (the index, or on MCX the front-month future that the
 commodity's options are written on) and buy one lot of an option. Which option is decided per signal:
@@ -152,7 +158,7 @@ Desks, watchlists and everything else are editable on the dashboard. See [Config
 |---|---|
 | **CIO** | Final reviewer on escalation: grey-zone scores, or when the day's loss passes a trigger |
 | **Risk Officer** | Writes risk notes on open exposure and the day's state |
-| **Large-cap / Options / Commodities Analyst** | Each desk's reviewer: approve, reject or reduce with reasons |
+| **Options / Stock Options / Commodities / Crypto Analyst** | Each desk's reviewer: approve, reject or reduce with reasons |
 | **Options Strategist** | On options desks, reads the chain's Greeks, IV, decay and liquidity and picks the strike and expiry (or skips) |
 | **Journal** | Writes a post-mortem for every closed trade after each session |
 | **Equity Research** | Writes theses for the long-term shortlist |
@@ -212,8 +218,11 @@ exposure, and the day halt. The gate can shrink a trade to fit or block it. Its 
 decision page.
 
 **Account guard**: every 30 s it reads the real account through OpenAlgo (`funds`, `positionbook`) and Orion's
-paper P&L, and halts new entries for the day when either loss limit is hit. A halt shows as a banner and an
-Inbox item.
+paper P&L, and halts new entries for the day when either loss limit is hit, closing the intraday desks' open paper
+trades. A halt shows as a banner and an Inbox item.
+
+**When OpenAlgo fails** (a timeout or an error answer), Orion carries on with what it has: stops are checked on every
+trade that has a live price, the paper loss limit is still enforced, and a halt or square-off uses the last seen price.
 
 ## Long-term investing desk
 
@@ -234,7 +243,7 @@ A delivery paper book (₹10,00,000 by default), rebalanced weekly (Friday 18:30
 - **Evening (weekdays)**: 1-minute candles for the options and futures in play, plus the underlyings. A missed
   evening is caught up at the next start.
 - **During market hours**: option-chain snapshots on clock slots (every 15 minutes by default) for the four
-  indices: price, OI, IV, bid/ask and Greeks for the nearest expiry. During MCX hours (17:00–23:30) the same
+  indices and the stock-options names: price, OI, IV, bid/ask and Greeks for the nearest expiry. During MCX hours the same
   for CRUDEOIL, CRUDEOILM, NATURALGAS, NATURALGASM, GOLDM and SILVERM options, and the evening recording stores
   candles for their strikes near the money, so MCX option strategies can be backtested later.
 - **Storage**: candles are written as monthly Parquet files (`<exchange>/<interval>/<symbol>/<YYYY-MM>.parquet`,
@@ -252,11 +261,11 @@ trading.
 cd services/firm
 
 # Replay a session through the real engine (deterministic and free, or with real agents, which is billed)
-uv run python -m orion.backtest.replay --desk largecap-intraday --date 2026-11-28
+uv run python -m orion.backtest.replay --desk index-options --date 2026-11-28
 uv run python -m orion.backtest.replay --desk index-options --from 2026-11-11 --to 2026-12-01 --agents
 
 # Strategy research: setups × timeframes × exits, with a train/test split by date
-uv run python -m orion.backtest.research --desk mcx-futures --from 2026-10-19 --to 2026-12-01 \
+uv run python -m orion.backtest.research --desk mcx-options --from 2026-10-19 --to 2026-12-01 \
     --timeframes 5m,15m --setups ema_pullback,fvg,liquidity_sweep --exits fixed,be1,trail,time --train 0.5
 ```
 
@@ -285,22 +294,18 @@ cd services/firm && uv run python -c "import json; from orion.config.schema impo
 
 ## Dashboard tour
 
-| Page | What it shows |
-|---|---|
-| **Dashboard** | Agents on duty, account and paper P&L, LLM spend, 14-day charts, recent decisions and activity |
-| **Inbox** | Long-term orders waiting for approval; trading halts |
-| **Live** | Animated view of everything the firm does: desks scanning, decisions travelling scanner → strategist → analyst → CIO → risk gate → fill and stopping where rejected, agents thinking and writing, a live feed |
-| **Charts** | TradingView-style charts for every instrument the desks follow: 1m to monthly, candles or Heikin-Ashi, 29 indicators (EMA, VWAP, Supertrend, CPR/pivots, RSI, MACD, ADX …), drawing tools, live last candle, and Orion's own paper trades with their stops and targets |
-| **Floor** | Live firm: desk status and next scan, open positions, today's decisions, "Scan now" |
-| **Decisions** | Every proposal with its full timeline: scanner, agents, risk gate, fill, partials, exit |
-| **Positions** | Open and closed paper positions with exit reasons |
-| **Portfolio** | Long-term book, holdings, latest rebalance, approvals |
-| **Journal** | Expectancy by desk and setup, plus the Journal agent's post-mortems |
-| **Routines** | Schedules, data recorder runs, latest option chains (PCR, max OI, ATM IV) |
-| **Agents / Org** | Each agent's settings, runs, audit trail and costs; the reporting chart |
-| **Desks / Strategies / Risk / Config / Costs** | Everything editable, versioned and audited |
+Six menus, with each menu's pages as tabs. On a phone the menus sit in a bar at the bottom.
 
-![Dashboard](docs/screenshots/dashboard.png)
+| Menu | Pages |
+|---|---|
+| **Overview** | **Day**: a timeline of the day's trades and ideas per desk, the next scan with a countdown, what needs you, what just happened and what is coming up. **Live**: decisions travelling scanner → strategist → analyst → CIO → risk gate → fill. **Floor**: desk status, open positions, "Scan now". **Inbox**: orders to approve, trading halts. **Expiries** |
+| **Charts** | TradingView-style charts for every instrument the desks follow: 1m to monthly with a countdown to the candle's close, candles or Heikin-Ashi, 29 indicators, drawing tools, a live last candle, and Orion's own paper trades with their stops and targets |
+| **Trades** | **Decisions**: every proposal with its full timeline. **Positions**: open and closed paper trades. **Results**: 14-day charts. **Journal**: expectancy by desk and setup, plus post-mortems |
+| **Desks** | All desks and their settings, the long-term **Portfolio**, and the **Index trend**, **Post-results** and **Crypto** desks |
+| **Team** | Each agent's settings, runs, audit trail and costs; the org chart |
+| **Settings** | Every setting, versioned and audited: risk, strategies, routines (schedules, recorder runs, latest option chains), alerts, phone widget, activity, system |
+
+The **eye button** blurs every amount, for when the screen is in view of others. Light and dark themes are both supported.
 
 ![Live view](docs/screenshots/live.png)
 
@@ -308,12 +313,13 @@ cd services/firm && uv run python -c "import json; from orion.config.schema impo
 
 <details><summary>More screenshots</summary>
 
+![Floor](docs/screenshots/floor.png)
 ![Positions](docs/screenshots/positions.png)
 ![Journal](docs/screenshots/journal.png)
 
 </details>
 
-*Screenshots from the reference deployment. All trading shown is paper; the account figures come from the real account, read-only via OpenAlgo.*
+*Screenshots from the reference deployment, taken with amounts hidden. All trading shown is paper.*
 
 ## Run it locally
 
@@ -344,6 +350,7 @@ Locally, sign-in is off unless you set `ORION_AUTH_SECRET` (or the Supabase Auth
 |---|---|
 | `ORION_DATABASE_URL` | Postgres (SQLAlchemy URL, `postgresql+psycopg://…`) |
 | `ORION_OPENALGO_HOST`, `ORION_OPENALGO_API_KEY` | Your OpenAlgo instance |
+| `ORION_CRYPTO_OPENALGO_HOST`, `ORION_CRYPTO_OPENALGO_API_KEY` | Optional: a second OpenAlgo instance on a crypto broker, for the Crypto desk |
 | `ORION_ANTHROPIC_API_KEY` | For the agents |
 | `ORION_CANDLES_DIR` | Store candles as Parquet files here (recommended) |
 | `ORION_RUN_FIRM` | `1` runs the firm inside the API process; `0` serves the dashboard only |
@@ -388,6 +395,9 @@ services/firm/            Python core (FastAPI, SQLAlchemy, pandas, openalgo.ta,
   orion/risk/             risk gate, account guard
   orion/paper/            paper fills and Indian charges
   orion/longterm/         screen, sizing, research/PM desk
+  orion/trend/            index trend desk
+  orion/swing/            post-results desk
+  orion/crypto/           crypto trend desk
   orion/backtest/         session replay, strategy research
   orion/llm/              agent gateway (structured verdicts, budgets, cost tracking)
 apps/web/                 dashboard (React 19, Vite, Tailwind v4, TanStack Query)

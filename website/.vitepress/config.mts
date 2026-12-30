@@ -16,7 +16,7 @@ export default defineConfig({
     ["meta", { name: "theme-color", content: "#0b0f0e" }],
     ["meta", { property: "og:title", content: "Orion — an agent-run paper trading firm" }],
     ["meta", { property: "og:description", content: "Rule-based setups, LLM agents as reviewers, a hard risk gate, paper fills. Indian markets, read-only via OpenAlgo." }],
-    ["meta", { property: "og:image", content: "https://fagom.github.io/orion/screenshots/floor.png" }],
+    ["meta", { property: "og:image", content: "https://fagom.github.io/orion/screenshots/overview.png" }],
   ],
   themeConfig: {
     logo: "/logo.png",

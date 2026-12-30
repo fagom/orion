@@ -5,8 +5,8 @@ Brokers drop expired contracts, so the only way to backtest options later is to 
 | When | What |
 |---|---|
 | **Evening (weekdays)** | 1-minute candles for the options and futures in play, the underlyings, and near-the-money strikes of the MCX options. A missed evening is caught up at the next start |
-| **NSE hours** | Option-chain snapshots every 15 minutes (by default) for NIFTY, BANKNIFTY, FINNIFTY and SENSEX: price, OI, IV, bid/ask and Greeks for the nearest expiry |
-| **MCX hours (17:00–23:30)** | The same for CRUDEOIL, CRUDEOILM, NATURALGAS, NATURALGASM, GOLDM and SILVERM options |
+| **NSE hours** | Option-chain snapshots every 15 minutes (by default) for NIFTY, BANKNIFTY, FINNIFTY, SENSEX and the stock-options names: price, OI, IV, bid/ask and Greeks for the nearest expiry |
+| **MCX hours** | The same for CRUDEOIL, CRUDEOILM, NATURALGAS, NATURALGASM, GOLDM and SILVERM options |
 
 ## Storage
 

@@ -21,7 +21,7 @@ from sqlalchemy import create_engine, text
 ADMIN_URL = os.environ.get(
     "ORION_TEST_ADMIN_URL", "postgresql+psycopg://postgres:postgres@127.0.0.1:56322/postgres"
 )
-TEST_DB = "orion_test"
+TEST_DB = os.environ.get("ORION_TEST_DB", "orion_test")  # one per process when parts of the suite run side by side
 MIGRATIONS = Path(__file__).resolve().parents[3] / "supabase" / "migrations"
 
 
@@ -53,6 +53,6 @@ def clean_engine(engine):
             "account_snapshots, day_halts, journal_entries, app_users, widget_keys, push_subscriptions, lt_orders, lt_theses, lt_screens, lt_holdings, lt_runs, "
             "chain_snapshots, recorder_runs, trd_positions, trd_signals, trd_runs, "
             "chain_snapshots, recorder_runs, sw_positions, sw_signals, sw_runs, cr_funding, cr_positions, cr_signals, cr_runs, "
-            "scan_runs cascade"
+            "rs_proposals, rs_runs, scan_runs cascade"
         ))
     return engine

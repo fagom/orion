@@ -2,13 +2,14 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 
 import {
-  useAccount, useAgentsStatus, useDecisions, useDesksStatus, useFirmStatus, useLive, useLtOrders, usePositions, useRunner,
+  useAccount, useAgentsStatus, useDecisions, useDesksStatus, useFirmStatus, useLive, useLtOrders, usePendingProposals, usePositions, useRunner,
 } from "@/api/client";
 import { Page } from "@/components/layout/Layout";
 import { EventFeed, useFreshIds } from "@/components/live/Live";
 import { DayAgenda, DayLanes } from "@/components/today/DayTimeline";
 import { NextScan } from "@/components/today/NextScan";
 import { ApprovalCard } from "@/components/trading/Approvals";
+import { ProposalCard } from "@/components/trading/Research";
 import { Pnl } from "@/components/trading/bits";
 import { useNow } from "@/components/trading/Presence";
 import { dollars, PrivateText, rupees } from "@/components/trading/Private";
@@ -49,6 +50,7 @@ export function TodayPage() {
   const open = usePositions("open");
   const decisions = useDecisions(day);
   const approvals = useLtOrders("pending_approval");
+  const proposals = usePendingProposals().data ?? [];
   const live = useLive(0);
   const events = live.data?.events ?? [];
   const fresh = useFreshIds(events.map((e) => e.id));
@@ -113,7 +115,8 @@ export function TodayPage() {
               </div>
             )}
             {orders.map((o) => <ApprovalCard key={o.id} o={o} />)}
-            {!halt && !orders.length && <p className="border-y border-border py-4 text-sm text-muted-foreground">Nothing is waiting for you.</p>}
+            {proposals.map((p) => <ProposalCard key={p.id} p={p} />)}
+            {!halt && !orders.length && !proposals.length && <p className="border-y border-border py-4 text-sm text-muted-foreground">Nothing is waiting for you.</p>}
           </div>
         </section>
         <section className="lg:hidden">

@@ -63,7 +63,8 @@ def test_agent_duty():
     assert agent_duty(snap, "cio", desks, t(10, 0))["duty"] == "on_duty"
     assert agent_duty(snap, "journal", desks, t(10, 0))["duty"] == "scheduled"
     assert agent_duty(snap, "portfolio-manager", desks, t(10, 0))["duty"] == "scheduled"
-    assert agent_duty(snap, "strategy-researcher", desks, t(10, 0))["duty"] == "not_scheduled"
+    research = agent_duty(snap, "strategy-researcher", desks, t(10, 0))
+    assert research["duty"] == "scheduled" and research["next"] == "Sat 09:00"
 
 
 def test_no_agent_calls_when_the_gate_would_refuse():
@@ -128,7 +129,7 @@ def test_status_and_journal_endpoints(clean_engine):
         assert {"index-options", "mcx-options"} <= desks.keys() and "mcx-futures" not in desks and "next_scan_at" in desks["index-options"]
         agents = c.get("/api/agents/status").json()
         statuses = {a["key"]: a["status"] for a in agents}
-        assert statuses["strategy-researcher"] == "not_scheduled" and statuses["journal"] == "scheduled"
+        assert statuses["strategy-researcher"] == "scheduled" and statuses["journal"] == "scheduled"
         assert statuses["portfolio-manager"] == "scheduled"
         stats = c.get("/api/journal/stats").json()
         assert stats["pending"] == 1 and stats["by_desk_setup"][0]["trades"] == 1

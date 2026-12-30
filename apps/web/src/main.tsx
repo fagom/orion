@@ -34,6 +34,7 @@ import {
   RoutinesPage,
   StrategiesPage,
 } from "@/pages/Trading";
+import { ResearchPage } from "@/pages/Research";
 import { ResultsPage } from "@/pages/Results";
 import { ScanPage } from "@/pages/Scan";
 import { TodayPage } from "@/pages/Today";
@@ -69,6 +70,7 @@ const router = createBrowserRouter([
       { path: "/journal", element: <JournalPage /> },
       { path: "/routines", element: <RoutinesPage /> },
       { path: "/strategies", element: <StrategiesPage /> },
+      { path: "/research", element: <ResearchPage /> },
       { path: "/costs", element: <CostsPage /> },
       { path: "/widget", element: <WidgetPage /> },
       { path: "/alerts", element: <AlertsPage /> },

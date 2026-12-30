@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import text
@@ -115,8 +116,7 @@ def agents_now(request: Request) -> list[dict[str, Any]]:
             "cost_today": (today.get(key) or {}).get("cost_today", 0.0),
             "last_run": last.get(key),
         })
-    order = {"working": 0, "on_duty": 1, "scheduled": 2, "off_duty": 3, "unassigned": 4, "not_scheduled": 5,
-             "disabled": 6}
+    order = {"working": 0, "on_duty": 1, "scheduled": 2, "off_duty": 3, "unassigned": 4, "disabled": 5}
     out.sort(key=lambda x: (order.get(x["status"], 9), -(x["runs_today"] or 0), x["name"]))
     return out
 
@@ -425,6 +425,48 @@ def router() -> APIRouter:
         cfg = LongTermConfig.model_validate(request.app.state.store.get("longterm").data)
         if not runner.start_longterm_run(load_snapshot(request.app.state.store), cfg, "manual"):
             raise HTTPException(409, "A rebalance is already running")
+        return {"started": True}
+
+    # ------------------------------------------------------------ strategy research
+    @r.get("/research")
+    def rs_overview(request: Request):
+        """The researcher's studies (newest first) with their proposals, and when the next one is due."""
+        from orion.research.researcher import next_study
+
+        cfg = load_snapshot(request.app.state.store).research
+        runs = _rows(request, "select id, started_at, finished_at, trigger, status, summary, evidence from rs_runs "
+                              "order by started_at desc limit 26")
+        props = _rows(request, "select * from rs_proposals where run_id = any(cast(:ids as uuid[])) "
+                               "order by created_at, title", {"ids": [x["id"] for x in runs]})
+        for run in runs:
+            run["proposals"] = [p for p in props if p["run_id"] == run["id"]]
+        return {"runs": runs, "next": next_study(cfg, datetime.now(IST)).isoformat(),
+                "running": any(x["status"] == "running" for x in runs)}
+
+    @r.get("/research/pending")
+    def rs_pending(request: Request):
+        return _rows(request, "select * from rs_proposals where status = 'pending_approval' order by created_at")
+
+    @r.post("/research/proposals/{proposal_id}/{answer}")
+    def rs_decide(request: Request, proposal_id: uuid.UUID, answer: Literal["approve", "reject"]):
+        from orion.research.researcher import DeskChanged, decide
+
+        try:
+            return {"status": decide(request.app.state.engine, request.app.state.store, str(proposal_id),
+                                     answer == "approve")}
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+        except DeskChanged as e:
+            raise HTTPException(409, str(e)) from None
+
+    @r.post("/research/run")
+    def rs_run_now(request: Request):
+        """Study the desks now (in the background). Needs the embedded firm runner."""
+        runner = getattr(request.app.state, "runner", None)
+        if runner is None:
+            raise HTTPException(409, "The firm runner is not running in this process; start Orion with ./orion start")
+        if not runner.start_research(load_snapshot(request.app.state.store), "manual"):
+            raise HTTPException(409, "A study is already running")
         return {"started": True}
 
     # -------------------------------------------------------------- index trend desk

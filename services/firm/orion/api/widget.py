@@ -47,7 +47,8 @@ def summary(request: Request) -> dict:
     counts = _rows(request, "select count(*) as decisions, count(*) filter (where status = 'filled') as filled "
                             "from decisions where mode = 'live' and session_date = :d", {"d": today})[0]
     last_scan = _rows(request, "select started_at from scan_runs where mode = 'live' order by started_at desc limit 1")
-    pending = _rows(request, "select count(*) as n from lt_orders where status = 'pending_approval'")[0]["n"]
+    pending = _rows(request, "select (select count(*) from lt_orders where status = 'pending_approval') + "
+                             "(select count(*) from rs_proposals where status = 'pending_approval') as n")[0]["n"]
     opened = _rows(request, """
         select symbol, side, qty, entry_price, coalesce(last_price, entry_price) as last, coalesce(multiplier, 1) as m
         from positions where mode = 'live' and closed_at is null order by opened_at desc limit 4

@@ -163,7 +163,7 @@ Desks, watchlists and everything else are editable on the dashboard. See [Config
 | **Journal** | Writes a post-mortem for every closed trade after each session |
 | **Equity Research** | Writes theses for the long-term shortlist |
 | **Portfolio Manager** | Proposes long-term buys and sells within the limits |
-| **Strategy Researcher** | Not scheduled; reserved for research runs |
+| **Strategy Researcher** | Every Saturday, studies how each options desk traded and proposes small changes; those that pass a replay test wait for your approval |
 
 Each agent has a model, effort level, budget and authority limits (for example "may reduce but not below 0.5×").
 Verdicts are structured JSON, validated against that authority, and stored with tokens, latency and cost. When
@@ -271,6 +271,25 @@ uv run python -m orion.backtest.research --desk mcx-options --from 2026-10-19 --
 
 The research table reports trades, net and gross P&L after charges, expectancy, profit factor, win rate and a
 t-statistic for both halves. Trust only variants that are positive in **both**.
+
+### The Strategy Researcher
+
+The Strategy Researcher runs every Saturday at 09:00 (Settings → Strategy research), or from **Team → Research →
+Study now**. For each options desk it reads a replay of the earlier recorded sessions, the live paper trades and the
+journal's lessons, and proposes up to three changes to entry filters or exits. It cannot touch capital, lots, loss
+limits or what is traded.
+
+Each proposal is replayed against the desk as it is today and must:
+
+- have at least 30 trades to judge it on;
+- do better in the earlier 60% of sessions, and again in the later 40%;
+- make money after charges in the later sessions;
+- not deepen the worst losing run by more than a quarter;
+- beat the current desk by more than luck would usually explain (t ≥ 1.65 on the per-session difference).
+
+Proposals that pass wait in the Inbox. Approving one saves a new version of the desk, which its version history can
+undo; nothing is ever applied on its own. Replays buy the at-the-money strike and run no agent reviews, so they
+compare the rules, not the exact live result. The samples are small: treat a pass as evidence, not proof.
 
 ## Configuration
 
@@ -399,6 +418,7 @@ services/firm/            Python core (FastAPI, SQLAlchemy, pandas, openalgo.ta,
   orion/swing/            post-results desk
   orion/crypto/           crypto trend desk
   orion/backtest/         session replay, strategy research
+  orion/research/         the Strategy Researcher: weekly study, replay tests, approvals
   orion/llm/              agent gateway (structured verdicts, budgets, cost tracking)
 apps/web/                 dashboard (React 19, Vite, Tailwind v4, TanStack Query)
 supabase/migrations/      schema, forward-only

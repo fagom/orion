@@ -223,7 +223,7 @@ class ConfigStore:
         old = next((v for v in self.versions(kind, key) if v.version == version), None)
         if old is None:
             raise ConfigNotFound(f"{kind}/{key}@{version}")
-        return self.save(kind, key, old.data, base_version=base_version, author=author,
+        return self.save(kind, key, normalize(kind, old.data), base_version=base_version, author=author,
                          note=f"restored version {version}")
 
     def set_archived(self, kind: str, key: str, archived: bool, author: Author) -> ConfigDoc:
@@ -299,7 +299,10 @@ def seed_defaults(store: ConfigStore) -> list[str]:
     wanted += [("contract", key, c.model_dump(mode="json")) for key, c in default_contracts().items()]
     for kind, key, data in wanted:
         try:
-            store.get(kind, key)
+            doc = store.get(kind, key)
+            # An agent that was only a placeholder when first seeded, and that nobody has edited since.
+            if (kind, key) == ("agent", "strategy-researcher") and doc.version == 1 and doc.data != data:
+                store.save(kind, key, data, base_version=1, author=system, note="the researcher now runs")
         except ConfigNotFound:
             try:
                 store.create(kind, key, data, system, note="default")

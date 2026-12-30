@@ -2,7 +2,7 @@ import { Bot, Eye, EyeOff, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Search, 
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 
-import { useAccount, useAuthAction, useAuthStatus, useConfig, useLtOrders, useSaveConfig } from "@/api/client";
+import { useAccount, useAuthAction, useAuthStatus, useConfig, useLtOrders, usePendingProposals, useSaveConfig } from "@/api/client";
 import { OrionMark } from "@/components/brand/Logo";
 import { toggleAmountsHidden, useAmountsHidden } from "@/lib/privacy";
 import { cn, initials } from "@/lib/utils";
@@ -76,11 +76,12 @@ export function AmountsToggle({ className, iconClass = "size-4" }: { className: 
   );
 }
 
-/** What is waiting for the board: long-term orders to approve, and a trading halt. */
+/** What is waiting for the board: long-term orders and desk changes to approve, and a trading halt. */
 export function useInboxCount() {
   const pending = useLtOrders("pending_approval");
   const account = useAccount();
-  return (pending.data?.length ?? 0) + (account.data?.halted ? 1 : 0);
+  const proposals = usePendingProposals();
+  return (pending.data?.length ?? 0) + (proposals.data?.length ?? 0) + (account.data?.halted ? 1 : 0);
 }
 
 /** The six menus. Their pages show as tabs at the top of the page (SectionTabs). */

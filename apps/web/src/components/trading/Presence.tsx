@@ -12,7 +12,6 @@ const DOT: Record<AgentStatusValue, { cls: string; label: string }> = {
   scheduled: { cls: "bg-[var(--status-agent-running)]/60", label: "Scheduled" },
   off_duty: { cls: "bg-[var(--status-agent-idle)]", label: "Off duty" },
   unassigned: { cls: "border border-muted-foreground bg-transparent", label: "Unassigned" },
-  not_scheduled: { cls: "border border-muted-foreground bg-transparent", label: "Not active yet" },
   disabled: { cls: "bg-[var(--status-agent-disabled)]", label: "Disabled" },
 };
 

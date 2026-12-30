@@ -30,7 +30,7 @@ from orion.crypto.desk import CryptoDesk, last_closed_bar
 from orion.crypto.live import live_market as crypto_market
 from orion.data.openalgo_client import OpenAlgoError, OpenAlgoReadClient, crypto_client, crypto_configured
 from orion.data.quote_stream import QuoteStream
-from orion.data.recorder import Recorder
+from orion.data.recorder import Recorder, is_stock
 from orion.db import get_engine
 from orion.firm.instruments import LiveExpiries, LiveOptionPicker
 from orion.firm.intraday import IntradayEngine
@@ -44,6 +44,7 @@ from orion.notify.alerts import TradeAlerts
 from orion.notify.push import Pusher
 from orion.llm.gateway import AnthropicAdapter, Gateway
 from orion.longterm.desk import LongTermDesk, rebalance_due
+from orion.research.researcher import Researcher
 from orion.trend.desk import TrendDesk
 from orion.trend.live import live_market
 from orion.swing.desk import SwingDesk
@@ -190,6 +191,9 @@ class FirmRunner:
         self._cr_last_try = datetime.min.replace(tzinfo=IST)
         self._cr_last_mon = datetime.min.replace(tzinfo=IST)
         self._lt_thread: threading.Thread | None = None
+        self.researcher = Researcher(self.engine, self.reviewer, lot_sizes=self._stock_lots)
+        self._rs_thread: threading.Thread | None = None
+        self._rs_last_try = datetime.min.replace(tzinfo=IST)
         self._last_lt_fill = datetime.min.replace(tzinfo=IST)
         self._last_lt_mark = datetime.min.replace(tzinfo=IST)
         self.stop_event = threading.Event()
@@ -272,6 +276,11 @@ class FirmRunner:
         lt_cfg = LongTermConfig.model_validate(self.store.get("longterm").data)
         if lt_cfg.enabled:
             self._longterm(snap, lt_cfg, now, nse_session)
+
+        # 2a''. strategy researcher: a weekly study of the options desks, in its own thread
+        if (now - self._rs_last_try).total_seconds() >= 60:
+            self._rs_last_try = now
+            self._research(snap, now)
 
         # 2a'. index trend desk: daily closes after the session; exits, rolls and entries near the next close
         trd_cfg = TrendConfig.model_validate(self.store.get("trend").data)
@@ -361,6 +370,47 @@ class FirmRunner:
         self._lt_thread = threading.Thread(target=work, name="orion-longterm", daemon=True)
         self._lt_thread.start()
         return True
+
+    def start_research(self, snap, trigger: str) -> bool:
+        """Start a strategy study in the background unless one is already running."""
+        if self._rs_thread is not None and self._rs_thread.is_alive():
+            return False
+
+        def work():
+            res = self.researcher.study(snap, snap.research, datetime.now(IST), trigger)
+            log.info("Strategy research (%s): %s, proposals %s: %s", trigger, res.status, res.proposals or "none",
+                     res.summary[:200])
+
+        self._rs_thread = threading.Thread(target=work, name="orion-research", daemon=True)
+        self._rs_thread.start()
+        return True
+
+    def _research(self, snap, now: datetime) -> None:
+        with self.engine.connect() as c:
+            last = c.execute(text("select max(started_at) from rs_runs where trigger = 'schedule'")).scalar_one()
+        # Before the first study, wait for the next slot rather than starting at whatever hour Orion was started.
+        if rebalance_due(now, snap.research.day, snap.research.time, last or self.status.started_at or now):
+            self.start_research(snap, "schedule")
+
+    def _stock_lots(self, desk) -> dict[str, float]:
+        """Lot sizes of a desk's stocks from the broker, or from the last trade when it does not answer. A stock
+        with neither is left out of the replay."""
+        picker, out = LiveOptionPicker(self.client), {}
+        for name in (w for w in desk.watchlist if is_stock(w)):
+            try:
+                found = picker.pick(name, "BUY", 0.0, datetime.now(IST), desk)
+                if found is not None and found.lot_size > 1:
+                    out[name.upper()] = found.lot_size
+                    continue
+            except Exception as e:  # noqa: BLE001 - the last trade's lot size will do
+                log.warning("Strategy research: no lot size for %s from the broker (%s)", name, e)
+            with self.engine.connect() as c:
+                mult = c.execute(text("select multiplier from positions where underlying = :u and instrument = "
+                                      "'options' and mode = 'live' order by opened_at desc limit 1"),
+                                 {"u": name}).scalar_one_or_none()
+            if mult:
+                out[name.upper()] = float(mult)
+        return out
 
     def _longterm(self, snap, cfg: LongTermConfig, now: datetime, nse_session: bool) -> None:
         with self.engine.connect() as c:

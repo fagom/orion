@@ -90,9 +90,10 @@ def agent_duty(snap: Snapshot, agent_key: str, desks: dict[str, dict], now: date
         when = f"{lt.rebalance_day} {lt.rebalance_time}" if lt is not None else "weekly"
         what = "Writes theses for the shortlist" if a.role == "equity_research" else "Builds the target portfolio"
         return {"duty": "scheduled", "desks": [], "next": when, "note": f"{what} at the weekly rebalance ({when})"}
-    else:
-        return {"duty": "not_scheduled", "desks": [], "next": None,
-                "note": "Not active yet: its routine arrives with self-tuning"}
+    else:  # strategy_researcher
+        when = f"{snap.research.day} {snap.research.time}"
+        return {"duty": "scheduled", "desks": [], "next": when,
+                "note": f"Studies the options desks and proposes tested changes every week ({when})"}
     if not mine:
         return {"duty": "unassigned", "desks": [], "next": None, "note": "No desk uses this agent"}
     live = [k for k in mine if desks[k]["in_session"]]

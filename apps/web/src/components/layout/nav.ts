@@ -14,7 +14,7 @@ export type NavGroup = {
 
 export const NAV: NavGroup[] = [
   {
-    to: "/", label: "Today", icon: CalendarClock, also: ["/dashboard"],
+    to: "/", label: "Overview", icon: CalendarClock, also: ["/dashboard"],
     tabs: [
       { to: "/", label: "Day", end: true },
       { to: "/live", label: "Live" },

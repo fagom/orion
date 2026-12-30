@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DecisionRow, DeskStatus, Position } from "../api/client";
 import { groupFor, NAV } from "../components/layout/nav";
-import { comingUp, dayRange, headline, ideasOn, istDay, istMinute, lanesFor, tradesOn, whenIst } from "../lib/day";
+import { comingUp, countdown, dayRange, ideasOn, istDay, istMinute, lanesFor, nextScan, tradesOn, whenIst } from "../lib/day";
 
 const DAY = "2026-12-30";
 const at = (t: string, day = DAY) => `${day}T${t}:00+05:30`;
@@ -59,7 +59,7 @@ describe("lanes and range", () => {
   });
 });
 
-describe("ideas, coming up and headline", () => {
+describe("ideas, coming up and next scan", () => {
   const now = new Date(at("12:00")).getTime();
   it("lists only today's ideas that did not fill", () => {
     const d = (id: string, status: string, created: string) => ({ id, status, created_at: created, symbol: "ETH", side: "SELL", desk_key: "crypto" }) as DecisionRow;
@@ -70,8 +70,26 @@ describe("ideas, coming up and headline", () => {
       desk("late", { square_off: "11:00" }), desk("crypto", { square_off: "—" })], now);
     expect(up.map((u) => u.key)).toEqual(["idx-scan", "idx-off", "mcx-scan"]);
     expect(whenIst(up[2]!.at, now)).toBe("Thu 09:00");
-    expect(headline(1, up[0], now, false)).toBe("One trade running, next scan at 12:15");
-    expect(headline(0, undefined, now, false)).toBe("No trades running");
+  });
+});
+
+describe("nextScan", () => {
+  const now = new Date(at("12:00")).getTime();
+  it("groups desks due together and paces the bar by the shortest timeframe", () => {
+    const n = nextScan([desk("mcx", { timeframe: "15m", next_scan_at: at("12:05") }), desk("idx", { timeframe: "5m", next_scan_at: at("12:05") }),
+      desk("crypto", { timeframe: "4h", next_scan_at: at("13:30") }), desk("off", { enabled: false, next_scan_at: at("12:01") })], now)!;
+    expect(n.desks).toEqual(["mcx", "idx"]);
+    expect(n.progress).toBeCloseTo(0, 1);
+  });
+  it("measures how much of the wait has passed", () => {
+    expect(nextScan([desk("mcx", { timeframe: "15m", next_scan_at: at("12:05") })], now)?.progress).toBeCloseTo(66.67, 1);
+  });
+  it("shows no bar when the next scan is further away than one step, and nothing without a scan", () => {
+    expect(nextScan([desk("idx", { timeframe: "5m", next_scan_at: at("09:20", "2026-12-31") })], now)?.progress).toBeNull();
+    expect(nextScan([desk("idx")], now)).toBeNull();
+  });
+  it("counts down in minutes and seconds, then hours", () => {
+    expect([countdown(245_000), countdown(7_800_000), countdown(-5)]).toEqual(["4m 05s", "2h 10m", "0m 00s"]);
   });
 });
 
@@ -86,6 +104,6 @@ describe("menus", () => {
     const missing = NAV.flatMap((g) => g.tabs).filter((t) => !src.includes(`path: "${t.to}"`) && t.to !== "/config/risk");
     expect(missing).toEqual([]);
   });
-  it.each([["/", "Today"], ["/decisions/abc", "Trades"], ["/config/risk", "Settings"], ["/config/desk/x", "Desks"], ["/agents/cio", "Team"]])(
+  it.each([["/", "Overview"], ["/decisions/abc", "Trades"], ["/config/risk", "Settings"], ["/config/desk/x", "Desks"], ["/agents/cio", "Team"]])(
     "%s is under %s", (p, g) => expect(groupFor(p)?.label).toBe(g));
 });

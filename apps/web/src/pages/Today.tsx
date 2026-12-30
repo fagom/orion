@@ -7,12 +7,13 @@ import {
 import { Page } from "@/components/layout/Layout";
 import { EventFeed, useFreshIds } from "@/components/live/Live";
 import { DayAgenda, DayLanes } from "@/components/today/DayTimeline";
+import { NextScan } from "@/components/today/NextScan";
 import { ApprovalCard } from "@/components/trading/Approvals";
 import { Pnl } from "@/components/trading/bits";
 import { useNow } from "@/components/trading/Presence";
 import { dollars, PrivateText, rupees } from "@/components/trading/Private";
 import { Stat, StatStrip } from "@/components/trading/Stats";
-import { comingUp, headline, ideasOn, istDay, istMinute, lanesFor, tradesOn, whenIst } from "@/lib/day";
+import { comingUp, ideasOn, istDay, istMinute, lanesFor, tradesOn, whenIst } from "@/lib/day";
 import { useAmountsHidden } from "@/lib/privacy";
 
 import { LiveBadge } from "./Live";
@@ -78,13 +79,11 @@ export function TodayPage() {
     hidden && n != null && of ? <span>{pct(n, of)}</span> : <Pnl value={n} />;
 
   return (
-    <Page title="Today" actions={<LiveBadge running={Boolean(runner.data?.running)} />}>
-      <p className="text-xl leading-tight font-medium text-balance md:text-3xl">
-        {s && desks.data ? headline(s.open_positions, upcoming.find((u) => u.key.endsWith("-scan")), now, Boolean(a?.halted)) : "Loading the day…"}
-      </p>
+    <Page title="Overview" actions={<LiveBadge running={Boolean(runner.data?.running)} />}>
+      <NextScan desks={desks.data} />
       {failed && <p className="mt-2 text-sm text-destructive">Some of today could not be loaded: {failed.message}</p>}
 
-      <div className="mt-5">
+      <div className="mt-4">
         <StatStrip cols={6}>
           <Stat label="Paper today" value={share(s?.day_pnl ?? 0, a?.paper_capital_inr)}
                 sub={s ? `${s.open_positions} open, ${s.trades_today} ${s.trades_today === 1 ? "trade" : "trades"}` : "…"} />

@@ -141,7 +141,7 @@ export function Layout() {
 
 export function PageHeader({ title, actions }: { title: string; actions?: React.ReactNode }) {
   useEffect(() => {
-    document.title = title === "Today" ? "Orion" : `${title} · Orion`;
+    document.title = title === "Overview" ? "Orion" : `${title} · Orion`;
   }, [title]);
   return (
     <header className="sticky top-0 z-10 flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-background/95 px-4 py-2 backdrop-blur md:px-6">

@@ -154,8 +154,42 @@ export function whenIst(at: string, now: number): string {
   return `${new Date(istMs(at)).toLocaleDateString("en-IN", { weekday: "short", timeZone: "UTC" })} ${t}`;
 }
 
-export function headline(open: number, next: Upcoming | undefined, now: number, halted: boolean): string {
-  const running = open === 0 ? "No trades running" : open === 1 ? "One trade running" : `${open} trades running`;
-  if (halted) return `${running}, trading halted for today`;
-  return next ? `${running}, next scan ${istDay(next.at) === istDay(now) ? "at " : ""}${whenIst(next.at, now)}` : running;
+const stepMs = (timeframe: string) => {
+  const m = /^(\d+)\s*(m|h|d)/i.exec(timeframe);
+  return m ? Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2]!.toLowerCase() as "m" | "h" | "d"] : null;
+};
+
+export type NextScan = {
+  at: string;
+  desks: string[];
+  /** 0-100: how much of the wait since the previous scan has passed; null when the next one is not within one step. */
+  progress: number | null;
+};
+
+/** The soonest scan, and every desk that scans at that same minute. */
+export function nextScan(desks: DeskStatus[], now: number): NextScan | null {
+  const due = desks
+    .filter((d) => d.enabled && d.next_scan_at && new Date(d.next_scan_at).getTime() > now)
+    .map((d) => ({ d, t: new Date(d.next_scan_at!).getTime() }))
+    .sort((a, b) => a.t - b.t);
+  const first = due[0];
+  if (!first) return null;
+  const together = due.filter((x) => x.t - first.t < 60_000);
+  // Desks on different timeframes can land on the same minute: the shortest one sets the pace of the bar.
+  const steps = together.map((x) => stepMs(x.d.timeframe)).filter((n) => n != null);
+  const step = steps.length ? Math.min(...steps) : null;
+  const left = first.t - now;
+  return {
+    at: first.d.next_scan_at!,
+    desks: together.map((x) => x.d.name),
+    progress: step && left <= step ? (1 - left / step) * 100 : null,
+  };
+}
+
+/** "4m 05s", or "2h 10m" when it is over an hour. */
+export function countdown(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m ${String(s % 60).padStart(2, "0")}s`;
 }

@@ -1572,6 +1572,11 @@ html:has(.paperclip-app-shell[data-keyboard-open="true"] [data-classic-task-shel
   --chart-filled: #00b894;
   --chart-blocked: #f2a600;
   --chart-vetoed: #ec4647;
+  /* Day timeline blocks: mid-tone fills that carry dark text in both themes. */
+  --day-win: #5eead4;
+  --day-loss: #fda4af;
+  --day-open: #7dd3fc;
+  --day-held: #f5b942;
   --chart-pnl-up: #008a17;
   --chart-pnl-down: #ec4647;
   --chart-grid: oklch(0 0 0 / 8%);
@@ -1668,4 +1673,10 @@ html:has(.paperclip-app-shell[data-keyboard-open="true"] [data-classic-task-shel
 @media (prefers-reduced-motion: reduce) {
   .live-ring, .live-slide-in, .live-pop, .live-track, .live-comet, .live-sweep, .live-thinking span,
   .live-caret::after, .live-shake, .live-ping { animation: none !important; }
+}
+
+/* "Hide amounts" (lib/privacy.ts): blur money values. A focused field is readable so it can be edited. */
+.amounts-hidden .private:not(:focus) {
+  filter: blur(0.45em);
+  user-select: none;
 }

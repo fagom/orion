@@ -19,7 +19,9 @@ import { Link } from "react-router-dom";
 import type { AgentStatus, DeskStatus, Journey, LiveEvent, Station } from "@/api/client";
 import { Countdown, statusLabel, useNow } from "@/components/trading/Presence";
 import { setupLabel } from "@/components/trading/bits";
-import { cn, formatInr, timeAgo } from "@/lib/utils";
+import { PrivateText, rupees } from "@/components/trading/Private";
+import { useAmountsHidden } from "@/lib/privacy";
+import { cn, timeAgo } from "@/lib/utils";
 
 // ------------------------------------------------------------ vocabulary ---
 
@@ -140,7 +142,7 @@ export function Typewriter({ text, run, className }: { text: string; run: boolea
     }, 25);
     return () => clearInterval(id);
   }, [text, run]);
-  return <span className={cn(className, n < text.length && "live-caret")}>{text.slice(0, n)}</span>;
+  return <span className={cn(className, n < text.length && "live-caret")}><PrivateText text={text} upTo={n} /></span>;
 }
 
 function Thinking() {
@@ -168,6 +170,9 @@ const RESULT: Record<Journey["result"], { tone: Tone; icon: React.ComponentType<
 
 const pct = (i: number) => ((i + 0.5) / STATIONS.length) * 100;
 const STEP_MS = 420;
+/** Phones: the decision's name sits above its track, so the stations get the full width. */
+const laneCols = (compact: boolean) =>
+  compact ? "grid-cols-1 md:grid-cols-[7rem_minmax(0,1fr)]" : "grid-cols-1 md:grid-cols-[11rem_minmax(0,1fr)]";
 
 /** Each decision as a lane through the stations; new (or replayed) ones animate their journey. */
 export function PipelineStage({ journeys, fresh, replay, max = 8, compact = false }: {
@@ -186,8 +191,8 @@ export function PipelineStage({ journeys, fresh, replay, max = 8, compact = fals
 
   return (
     <div className="border border-border">
-      <div className="grid border-b border-border" style={{ gridTemplateColumns: compact ? "7rem 1fr" : "11rem 1fr" }}>
-        <div className="flex items-end px-3 py-2 text-[11px] uppercase tracking-wider text-muted-foreground">Decision</div>
+      <div className={cn("grid border-b border-border", laneCols(compact))}>
+        <div className="hidden items-end px-3 py-2 text-[11px] uppercase md:flex tracking-wider text-muted-foreground">Decision</div>
         <div className="grid" style={{ gridTemplateColumns: `repeat(${STATIONS.length}, minmax(0, 1fr))` }}>
           {STATIONS.map(({ key, label, icon: Icon }) => (
             <div key={key} className="flex flex-col items-center gap-0.5 px-1 py-2 text-center">
@@ -217,6 +222,7 @@ export function PipelineStage({ journeys, fresh, replay, max = 8, compact = fals
 }
 
 function Lane({ j, animate, compact }: { j: Journey; animate: boolean; compact: boolean }) {
+  const hidden = useAmountsHidden();
   const r = RESULT[j.result];
   const endIdx = STATIONS.findIndex((s) => s.key === j.end);
   const trackMs = Math.max(1, endIdx) * STEP_MS;
@@ -227,13 +233,13 @@ function Lane({ j, animate, compact }: { j: Journey; animate: boolean; compact: 
   return (
     <Link
       to={`/decisions/${j.id}`}
-      className={cn("grid items-center border-b border-border last:border-b-0 hover:bg-muted/40", animate && "live-slide-in")}
-      style={{ gridTemplateColumns: compact ? "7rem 1fr" : "11rem 1fr" }}
+      className={cn("grid items-center border-b border-border last:border-b-0 hover:bg-muted/40", laneCols(compact), animate && "live-slide-in")}
     >
-      <div className="min-w-0 px-3 py-2">
+      <div className="min-w-0 px-3 pt-2.5 md:py-2">
         <div className="flex items-center gap-1.5">
           <span className={cn("font-mono text-[10px]", j.side === "BUY" ? "text-pnl-up" : "text-pnl-down")}>{j.side}</span>
           <span className="truncate text-sm">{label}</span>
+          <span className={cn("ml-auto shrink-0 pl-2 text-xs md:hidden", TONE_TEXT[r.tone])}>{r.label}</span>
         </div>
         {!compact && (
           <div className="truncate text-[11px] text-muted-foreground">
@@ -241,7 +247,7 @@ function Lane({ j, animate, compact }: { j: Journey; animate: boolean; compact: 
           </div>
         )}
       </div>
-      <div className="relative h-10" style={{ ["--track-ms" as string]: `${trackMs}ms` }}>
+      <div className="relative h-11 md:h-10" style={{ ["--track-ms" as string]: `${trackMs}ms` }}>
         <div className="absolute top-1/2 h-px bg-border" style={{ left: `${from}%`, right: `${100 - pct(STATIONS.length - 1)}%` }} />
         <div
           className={cn("absolute top-1/2 h-0.5 -translate-y-px", TONE_BG[r.tone], animate && "live-track",
@@ -262,7 +268,7 @@ function Lane({ j, animate, compact }: { j: Journey; animate: boolean; compact: 
           return (
             <span
               key={s.station}
-              title={[STATIONS[i]?.label, s.outcome, s.note].filter(Boolean).join(" · ")}
+              title={[STATIONS[i]?.label, s.outcome, hidden ? null : s.note].filter(Boolean).join(" · ")}
               className={cn("absolute top-1/2 -translate-x-1/2 -translate-y-1/2", animate && "live-pop")}
               style={{ left: `${pct(i)}%`, animationDelay: animate ? `${i * STEP_MS}ms` : undefined }}
             >
@@ -278,7 +284,7 @@ function Lane({ j, animate, compact }: { j: Journey; animate: boolean; compact: 
           );
         })}
         {!compact && (
-          <span className={cn("absolute right-2 top-1/2 -translate-y-1/2 font-mono text-[10px] uppercase", TONE_TEXT[r.tone])}>
+          <span className={cn("absolute right-2 top-1/2 hidden -translate-y-1/2 font-mono text-[10px] uppercase md:block", TONE_TEXT[r.tone])}>
             {endIdx < STATIONS.length - 1 && r.label}
           </span>
         )}
@@ -474,7 +480,7 @@ export function EventFeed({ events, fresh, limit = 60, hideQuietScans = false }:
                   <OutcomeChip outcome={e.outcome} />
                   <span className="truncate text-muted-foreground">{e.title}</span>
                   {e.symbol && e.kind === "agent" && <span className="font-mono text-xs">{e.symbol}</span>}
-                  {e.value != null && <span className={cn("font-mono text-xs", e.value >= 0 ? "text-pnl-up" : "text-pnl-down")}>{formatInr(e.value)}</span>}
+                  {e.value != null && <span className={cn("font-mono text-xs", e.value >= 0 ? "text-pnl-up" : "text-pnl-down")}>{rupees(e.value)}</span>}
                   <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-foreground">{clock(e.at)}</span>
                 </div>
                 {e.text && (
@@ -494,8 +500,8 @@ export function EventFeed({ events, fresh, limit = 60, hideQuietScans = false }:
                 </div>
                 {isOpen && (
                   <ul className="mt-1 space-y-0.5 text-xs">
-                    {e.items?.map((x, i) => <li key={`r${i}`}>• {x}</li>)}
-                    {e.risks?.map((x, i) => <li key={`k${i}`} className="text-[var(--chart-blocked)]">⚠ {x}</li>)}
+                    {e.items?.map((x, i) => <li key={`r${i}`}>• <PrivateText text={x} /></li>)}
+                    {e.risks?.map((x, i) => <li key={`k${i}`} className="text-[var(--chart-blocked)]">⚠ <PrivateText text={x} /></li>)}
                   </ul>
                 )}
               </div>

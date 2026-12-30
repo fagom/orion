@@ -18,7 +18,8 @@ import { Link, useParams } from "react-router-dom";
 import { type ScanDecision, type TraceStep, useConfigList, useScan } from "@/api/client";
 import { EmptyState, Page } from "@/components/layout/Layout";
 import { price, StatusBadge } from "@/components/trading/bits";
-import { cn, formatUsd } from "@/lib/utils";
+import { dollars, Private, PrivateText } from "@/components/trading/Private";
+import { cn } from "@/lib/utils";
 
 import { OUTCOME_ICON, TimelineItem, VerdictCard } from "./Trading";
 
@@ -94,7 +95,7 @@ function StepRow({ st, children }: { st: TraceStep; children?: React.ReactNode }
       }
       meta={<span className="font-mono">+{st.ms} ms</span>}
     >
-      <p className="text-sm text-muted-foreground">{st.text}</p>
+      <p className="text-sm text-muted-foreground"><PrivateText text={st.text} /></p>
       {st.data && (
         <button type="button" className="mt-1 text-[11px] text-muted-foreground hover:text-foreground" onClick={() => setOpen(!open)}>
           {open ? "hide data" : "data"}
@@ -102,7 +103,7 @@ function StepRow({ st, children }: { st: TraceStep; children?: React.ReactNode }
       )}
       {open && st.data && (
         <pre className="mt-1 max-h-72 overflow-auto rounded border border-border bg-muted/30 p-2 font-mono text-[11px] leading-snug">
-          {JSON.stringify(st.data, null, 2)}
+          <Private>{JSON.stringify(st.data, null, 2)}</Private>
         </pre>
       )}
       {children}
@@ -121,7 +122,7 @@ function DecisionSteps({ d, names }: { d: ScanDecision; names: Map<string, strin
         <StatusBadge status={d.status} />
         <span>score {d.score.toFixed(1)}</span>
         <span>entry {price(d.entry)} · stop {price(d.stop)} · target {price(d.target)}</span>
-        {d.agent_runs.length > 0 && <span>{d.agent_runs.length} agent runs · {formatUsd(cost)}</span>}
+        {d.agent_runs.length > 0 && <span>{d.agent_runs.length} agent runs · {dollars(cost)}</span>}
         <Link to={`/decisions/${d.id}`} className="ml-auto hover:text-foreground">decision →</Link>
       </div>
       <ol>
@@ -141,7 +142,7 @@ function DecisionSteps({ d, names }: { d: ScanDecision; names: Map<string, strin
             title={`Risk gate: ${d.gate.action}`}
             meta={d.gate.action === "block" ? undefined : `qty ${d.gate.qty}`}
           >
-            {d.gate.reasons.length > 0 && <p className="text-sm text-muted-foreground">{d.gate.reasons.join(". ")}</p>}
+            {d.gate.reasons.length > 0 && <p className="text-sm text-muted-foreground"><PrivateText text={d.gate.reasons.join(". ")} /></p>}
           </TimelineItem>
         )}
       </ol>

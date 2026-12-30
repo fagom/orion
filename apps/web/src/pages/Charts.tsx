@@ -54,6 +54,8 @@ import { type LevelMark, registerOrionOverlays, type TradeMark } from "@/compone
 import { chartStyles, DOWN, UP } from "@/components/chart/theme";
 import { PageHeader } from "@/components/layout/Layout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useAmountsHidden } from "@/lib/privacy";
+import { usePhone } from "@/lib/usePhone";
 import { cn } from "@/lib/utils";
 
 registerOrionIndicators();
@@ -256,6 +258,8 @@ export function ChartsPage() {
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
   const [params, setParams] = useSearchParams();
   const dark = useDarkMode();
+  const phone = usePhone();
+  const [drawing, setDrawing] = useState(false); // phones: the drawing tools row is open
   const wrapRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
@@ -524,8 +528,8 @@ export function ChartsPage() {
 
   // Styles follow the app theme and the chart type.
   useEffect(() => {
-    chartRef.current?.setStyles(chartStyles(dark, prefs.kind === "heikin_ashi" ? "candle_solid" : prefs.kind));
-  }, [dark, prefs.kind]);
+    chartRef.current?.setStyles(chartStyles(dark, prefs.kind === "heikin_ashi" ? "candle_solid" : prefs.kind, phone));
+  }, [dark, prefs.kind, phone]);
 
   // Symbol and timeframe: setting them reloads the data through the loader. Heikin-Ashi changes the data too.
   const haRef = useRef(prefs.kind === "heikin_ashi");
@@ -567,6 +571,7 @@ export function ChartsPage() {
 
   // ---- Orion's trades ---------------------------------------------------
   const trades = useChartTrades(prefs.symbol, prefs.exchange, prefs.underlying, prefs.trades);
+  const amountsHidden = useAmountsHidden(); // the labels are drawn on a canvas, so CSS cannot blur them
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -575,8 +580,8 @@ export function ChartsPage() {
     const bars = rawRef.current;
     if (!bars.length) return;
     const lastTs = bars[bars.length - 1]!.timestamp;
-    for (const t of trades.data) drawTrade(chart, bars, lastTs, t);
-  }, [trades.data, prefs.trades, dataVersion]);
+    for (const t of trades.data) drawTrade(chart, bars, lastTs, t, amountsHidden);
+  }, [trades.data, prefs.trades, dataVersion, amountsHidden]);
 
   // ---- drawings ---------------------------------------------------------
   const saveDrawings = useCallback(() => {
@@ -740,22 +745,71 @@ export function ChartsPage() {
 
   const up = (header?.change ?? 0) >= 0;
 
+  const tools = (
+    <>
+      <ToolButton label="Cursor (Esc)" active={!activeTool} onClick={cancelTool} icon={MousePointer2} />
+      <div className="mx-1 h-6 w-px shrink-0 bg-border md:mx-0 md:my-1 md:h-px md:w-6" />
+      {TOOLS.map((t) => (
+        <ToolButton key={t.overlay} label={t.label} active={activeTool === t.overlay} onClick={() => startTool(t)} icon={t.icon} />
+      ))}
+      <div className="mx-1 h-6 w-px shrink-0 bg-border md:mx-0 md:my-1 md:h-px md:w-6" />
+      <ToolButton label={prefs.magnet ? "Magnet on: snaps to OHLC" : "Magnet off"} active={prefs.magnet} onClick={() => setPrefs({ magnet: !prefs.magnet })} icon={Magnet} />
+      <ToolButton label={drawingsLocked ? "Unlock drawings" : "Lock drawings"} active={drawingsLocked} onClick={toggleLock} icon={drawingsLocked ? Lock : LockOpen} />
+      <ToolButton label={drawingsHidden ? "Show drawings" : "Hide drawings"} active={drawingsHidden} onClick={toggleHidden} icon={drawingsHidden ? EyeOff : Eye} />
+      <ToolButton label="Delete selected drawing (Del)" disabled={!selected} onClick={removeSelected} icon={X} />
+      <ToolButton label="Delete all drawings" onClick={clearDrawings} icon={Trash2} />
+    </>
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <PageHeader title="Charts" />
+      <div className="hidden md:block"><PageHeader title="Charts" /></div>
       <div ref={wrapRef} className="flex min-h-0 flex-1 flex-col bg-background">
         {/* toolbar */}
-        <div className="flex flex-wrap items-center gap-1 border-b border-border px-2 py-1.5 md:px-3">
+        {/* phones: symbol and price on one line, controls on a second */}
+        <div className="flex flex-col border-b border-border md:flex-row md:flex-wrap md:items-center md:gap-1 md:px-3 md:py-1.5">
+          <div className="flex items-center gap-1 px-2 pt-1 md:contents">
           <SymbolPicker current={prefs} onChoose={choose} />
+          <div className="flex-1 md:order-1" />
+          {header && (
+            <div className="flex shrink-0 items-baseline gap-2 px-1 font-mono text-sm tabular-nums md:order-2 md:px-2">
+              <span className="font-semibold">{fmt(header.last)}</span>
+              {header.change !== null && (
+                <span className={cn("text-xs", up ? "text-emerald-500" : "text-red-500")}>
+                  <span className="hidden md:inline">{up ? "+" : ""}{fmt(header.change)} (</span>
+                  {up ? "+" : ""}{fmt(header.pct)}%<span className="hidden md:inline">)</span>
+                </span>
+              )}
+              <span
+                className={cn("flex items-center gap-1 text-[10px] uppercase", header.live ? "text-emerald-500" : "text-muted-foreground")}
+                title={header.live ? "Session open: the last candle follows the live price" : "Market closed"}
+              >
+                <span className={cn("size-1.5 rounded-full", header.live ? "animate-pulse bg-emerald-500" : "bg-muted-foreground")} />
+                {header.live ? "live" : "closed"}
+              </span>
+            </div>
+          )}
+          <div className="flex items-center md:order-3">
+            <span className="hidden md:block"><IconButton label="Save as image" onClick={screenshot} icon={Camera} /></span>
+            {document.fullscreenEnabled && (
+              <IconButton label={fullscreen ? "Exit full screen" : "Full screen"} onClick={toggleFullscreen} icon={fullscreen ? Minimize : Maximize} />
+            )}
+          </div>
+          </div>
+          <div className="flex items-center gap-1 overflow-x-auto px-2 pb-1 [scrollbar-width:none] md:contents [&::-webkit-scrollbar]:hidden">
           <Divider />
-          <div className="flex items-center">
+          <select value={prefs.interval} onChange={(e) => setPrefs({ interval: e.target.value as Interval })} aria-label="Timeframe"
+                  className="h-10 shrink-0 rounded bg-accent px-2 font-mono text-sm font-semibold text-foreground md:hidden">
+            {INTERVALS.map((i) => <option key={i.key} value={i.key}>{i.key}</option>)}
+          </select>
+          <div className="hidden shrink-0 items-center md:flex">
             {INTERVALS.map((i) => (
               <button
                 key={i.key}
                 type="button"
                 onClick={() => setPrefs({ interval: i.key })}
                 className={cn(
-                  "h-7 rounded px-1.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground md:px-2",
+                  "h-7 rounded px-2 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground",
                   prefs.interval === i.key && "bg-accent font-semibold text-foreground",
                 )}
               >
@@ -775,53 +829,32 @@ export function ChartsPage() {
             type="button"
             onClick={() => setPrefs({ trades: !prefs.trades })}
             className={cn(
-              "flex h-7 items-center gap-1.5 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground",
+              "flex h-10 shrink-0 items-center gap-1.5 rounded px-2 text-xs whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground md:h-7",
               prefs.trades && "text-foreground",
             )}
             title="Show Orion's paper trades and open stops/targets"
           >
             <span className={cn("size-3 rounded-sm border", prefs.trades ? "border-emerald-500 bg-emerald-500" : "border-muted-foreground")} />
-            Orion trades
+            <span className="hidden md:inline">Orion trades</span><span className="md:hidden">Trades</span>
             {prefs.trades && trades.data?.length ? <span className="font-mono text-[10px] text-muted-foreground">{trades.data.length}</span> : null}
           </button>
-          <div className="flex-1" />
-          {header && (
-            <div className="flex items-baseline gap-2 px-2 font-mono text-sm tabular-nums">
-              <span className="font-semibold">{fmt(header.last)}</span>
-              {header.change !== null && (
-                <span className={cn("text-xs", up ? "text-emerald-500" : "text-red-500")}>
-                  {up ? "+" : ""}
-                  {fmt(header.change)} ({up ? "+" : ""}
-                  {fmt(header.pct)}%)
-                </span>
-              )}
-              <span
-                className={cn("flex items-center gap-1 text-[10px] uppercase", header.live ? "text-emerald-500" : "text-muted-foreground")}
-                title={header.live ? "Session open: the last candle follows the live price" : "Market closed"}
-              >
-                <span className={cn("size-1.5 rounded-full", header.live ? "animate-pulse bg-emerald-500" : "bg-muted-foreground")} />
-                {header.live ? "live" : "closed"}
-              </span>
-            </div>
-          )}
-          <IconButton label="Save as image" onClick={screenshot} icon={Camera} />
-          <IconButton label={fullscreen ? "Exit full screen" : "Full screen"} onClick={toggleFullscreen} icon={fullscreen ? Minimize : Maximize} />
+          <button type="button" onClick={() => { if (drawing) cancelTool(); setDrawing(!drawing); }} aria-expanded={drawing}
+                  className={cn("flex h-10 shrink-0 items-center gap-1.5 rounded px-2 text-xs text-muted-foreground md:hidden", drawing && "bg-accent text-foreground")}>
+            <PenLine className="size-4" /> Draw
+          </button>
+          <span className="shrink-0 md:hidden"><IconButton label="Save as image" onClick={screenshot} icon={Camera} /></span>
+          </div>
         </div>
+        {drawing && (
+          <div className="flex items-center gap-0.5 overflow-x-auto border-b border-border px-2 py-0.5 [scrollbar-width:none] md:hidden [&::-webkit-scrollbar]:hidden">
+            {tools}
+          </div>
+        )}
 
         <div className="flex min-h-0 flex-1">
           {/* drawing tools */}
           <div className="hidden w-10 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-border py-1.5 md:flex">
-            <ToolButton label="Cursor (Esc)" active={!activeTool} onClick={cancelTool} icon={MousePointer2} />
-            <div className="my-1 h-px w-6 bg-border" />
-            {TOOLS.map((t) => (
-              <ToolButton key={t.overlay} label={t.label} active={activeTool === t.overlay} onClick={() => startTool(t)} icon={t.icon} />
-            ))}
-            <div className="my-1 h-px w-6 bg-border" />
-            <ToolButton label={prefs.magnet ? "Magnet on: snaps to OHLC" : "Magnet off"} active={prefs.magnet} onClick={() => setPrefs({ magnet: !prefs.magnet })} icon={Magnet} />
-            <ToolButton label={drawingsLocked ? "Unlock drawings" : "Lock drawings"} active={drawingsLocked} onClick={toggleLock} icon={drawingsLocked ? Lock : LockOpen} />
-            <ToolButton label={drawingsHidden ? "Show drawings" : "Hide drawings"} active={drawingsHidden} onClick={toggleHidden} icon={drawingsHidden ? EyeOff : Eye} />
-            <ToolButton label="Delete selected drawing (Del)" disabled={!selected} onClick={removeSelected} icon={X} />
-            <ToolButton label="Delete all drawings" onClick={clearDrawings} icon={Trash2} />
+            {tools}
           </div>
 
           <div className="relative min-h-0 min-w-0 flex-1">
@@ -843,7 +876,7 @@ export function ChartsPage() {
             )}
             {activeTool && (
               <span className="absolute top-2 left-1/2 -translate-x-1/2 rounded bg-foreground/85 px-2 py-1 text-[11px] text-background">
-                {TOOLS.find((t) => t.overlay === activeTool)?.label}: click on the chart to place points · Esc to cancel
+                {TOOLS.find((t) => t.overlay === activeTool)?.label}: {phone ? "tap the chart to place points" : "click on the chart to place points · Esc to cancel"}
               </span>
             )}
           </div>
@@ -855,7 +888,7 @@ export function ChartsPage() {
 
 // ---------------------------------------------------------- trade drawing --
 
-function drawTrade(chart: Chart, bars: KLineData[], lastTs: number, t: ChartTrade) {
+function drawTrade(chart: Chart, bars: KLineData[], lastTs: number, t: ChartTrade, amountsHidden: boolean) {
   const opened = Date.parse(t.opened_at);
   const closed = t.closed_at ? Date.parse(t.closed_at) : null;
   const entryBar = barAt(bars, opened);
@@ -879,7 +912,7 @@ function drawTrade(chart: Chart, bars: KLineData[], lastTs: number, t: ChartTrad
   const exitValue = closed !== null ? (isOption ? exitBar?.close : (t.exit_price ?? undefined)) : undefined;
   const exitLabel =
     closed !== null
-      ? `${(t.exit_reason ?? "exit").replace(/_/g, " ")}${pnl !== null ? ` ${money(pnl)}` : ""}`
+      ? `${(t.exit_reason ?? "exit").replace(/_/g, " ")}${pnl !== null && !amountsHidden ? ` ${money(pnl)}` : ""}`
       : undefined;
 
   if (entryBar && entryValue !== undefined) {
@@ -921,7 +954,7 @@ function Divider() {
 
 function IconButton({ label, onClick, icon: Icon }: { label: string; onClick: () => void; icon: ComponentType<{ className?: string }> }) {
   return (
-    <button type="button" onClick={onClick} title={label} aria-label={label} className="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground">
+    <button type="button" onClick={onClick} title={label} aria-label={label} className="flex size-10 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground md:size-7">
       <Icon className="size-4" />
     </button>
   );
@@ -948,7 +981,7 @@ function ToolButton({
       aria-label={label}
       disabled={disabled}
       className={cn(
-        "flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent",
+        "flex size-10 shrink-0 items-center md:size-8 justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent",
         active && "bg-accent text-foreground",
       )}
     >
@@ -1002,10 +1035,10 @@ function SymbolPicker({ current, onChoose }: { current: Prefs; onChoose: (i: { s
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className="flex h-7 items-center gap-1.5 rounded px-2 hover:bg-accent">
+        <button type="button" className="flex h-10 min-w-0 items-center gap-1.5 rounded px-2 hover:bg-accent md:h-7">
           <Search className="size-3.5 text-muted-foreground" />
-          <span className="font-mono text-sm font-semibold">{current.symbol}</span>
-          <span className="text-[10px] text-muted-foreground">{current.exchange}</span>
+          <span className="truncate font-mono text-sm font-semibold">{current.symbol}</span>
+          <span className="hidden text-[10px] text-muted-foreground sm:inline">{current.exchange}</span>
           <ChevronDown className="size-3 text-muted-foreground" />
         </button>
       </PopoverTrigger>
@@ -1085,7 +1118,7 @@ function ChartKindPicker({ value, onChange }: { value: ChartKind; onChange: (k: 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className="flex h-7 items-center gap-1 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground" title="Chart type">
+        <button type="button" className="flex h-10 shrink-0 items-center gap-1 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground md:h-7" title="Chart type">
           <ChartCandlestick className="size-4" />
           <span className="hidden lg:inline">{CHART_KINDS.find((k) => k.key === value)?.label}</span>
           <ChevronDown className="size-3" />
@@ -1164,7 +1197,7 @@ function IndicatorPicker({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" className="flex h-7 items-center gap-1 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
+        <button type="button" className="flex h-10 shrink-0 items-center gap-1 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground md:h-7">
           <span className="font-serif text-sm italic">ƒx</span>
           <span className="hidden sm:inline">Indicators</span>
           {active.length > 0 && <span className="font-mono text-[10px]">{active.length}</span>}

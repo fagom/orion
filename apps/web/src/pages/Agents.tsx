@@ -19,7 +19,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
-import { cn, formatUsd, initials, timeAgo } from "@/lib/utils";
+import { dollars, PrivateText } from "@/components/trading/Private";
+import { cn, initials, timeAgo } from "@/lib/utils";
 
 import { AgentDot, Countdown, statusLabel } from "@/components/trading/Presence";
 
@@ -58,9 +59,10 @@ export function AgentsPage() {
     >
       <div className="divide-y divide-border border-y border-border">
         {agents.data?.map((a) => (
-          <Link key={a.key} to={`/agents/${a.key}`} className="flex items-center gap-4 py-3 hover:bg-accent/40">
+          <Link key={a.key} to={`/agents/${a.key}`} className="flex items-start gap-3 py-3 hover:bg-accent/40 md:items-center md:gap-4">
             <AgentAvatar name={a.data.name} />
-            <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col gap-1 md:flex-row md:items-center md:gap-4">
+            <div className="min-w-0 md:flex-1">
               <div className="text-sm font-medium">
                 {a.data.name}
                 {!a.data.enabled && <span className="ml-2 text-xs text-muted-foreground">disabled</span>}
@@ -69,15 +71,17 @@ export function AgentsPage() {
                 {a.data.title} · reports to {a.data.reports_to ? byKey.get(a.data.reports_to) ?? a.data.reports_to : "the board"}
               </div>
             </div>
-            <span className="flex w-64 items-center gap-2 text-xs">
+            <span className="flex min-w-0 items-center gap-2 text-xs md:w-64">
               {live.get(a.key) && <AgentDot status={live.get(a.key)!.status} />}
               <span className="truncate text-muted-foreground">
                 {live.get(a.key)?.doing?.doing ?? (live.get(a.key) ? statusLabel(live.get(a.key)!.status) : "")}
                 {live.get(a.key)?.runs_today ? ` · ${live.get(a.key)!.runs_today} runs today` : ""}
               </span>
             </span>
-            <span className="font-mono text-xs text-muted-foreground">{a.data.model}</span>
-            <span className="w-16 text-right font-mono text-xs text-muted-foreground">v{a.version}</span>
+            <span className="hidden font-mono text-xs text-muted-foreground md:block">{a.data.model}</span>
+            <span className="hidden w-16 text-right font-mono text-xs text-muted-foreground md:block">v{a.version}</span>
+            <span className="font-mono text-[11px] text-muted-foreground md:hidden">{a.data.model} · v{a.version}</span>
+            </div>
           </Link>
         ))}
       </div>
@@ -183,15 +187,15 @@ export function AgentDetailPage() {
         </Button>
       }
     >
-      <div className="mb-8 flex items-center gap-4">
+      <div className="mb-8 flex items-start gap-4 md:items-center">
         <AgentAvatar name={a.name} size="lg" />
-        <div>
+        <div className="min-w-0">
           <div className="text-lg font-semibold">{a.name}</div>
           <div className="text-sm text-muted-foreground">
             {a.title} · <span className="font-mono">{a.provider}/{a.model}</span> · effort {a.effort}
           </div>
           {live && (
-            <div className="mt-1 flex items-center gap-2 text-sm">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
               <AgentDot status={live.status} />
               <span>{live.doing ? `${live.doing.doing}…` : live.note}</span>
               {live.next && !live.doing && (
@@ -199,7 +203,7 @@ export function AgentDetailPage() {
                   · next {live.next.includes("T") ? <Countdown to={live.next} /> : live.next}
                 </span>
               )}
-              <span className="text-muted-foreground">· {live.runs_today} runs today · {formatUsd(live.cost_today)}</span>
+              <span className="text-muted-foreground">· {live.runs_today} runs today · {dollars(live.cost_today)}</span>
             </div>
           )}
         </div>
@@ -253,13 +257,13 @@ function AgentRunsTab({ agentKey }: { agentKey: string }) {
             </td>
             <td className="text-xs">
               {r.status === "failed" ? (
-                <span className="text-destructive">{r.error}</span>
+                <span className="text-destructive"><PrivateText text={r.error} /></span>
               ) : (
                 String((r.verdict as { action?: string } | null)?.action ?? r.status)
               )}
             </td>
             <td className="text-right font-mono text-xs">{r.latency_ms ?? "—"} ms</td>
-            <td className="text-right font-mono text-xs">{formatUsd(r.cost_usd)}</td>
+            <td className="text-right font-mono text-xs">{dollars(r.cost_usd)}</td>
           </tr>
         ))}
       </tbody>

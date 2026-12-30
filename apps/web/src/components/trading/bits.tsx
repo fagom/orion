@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { type DecisionRow, type DecisionStatus, type Position, useConfigList } from "@/api/client";
 import { cn, whenShort } from "@/lib/utils";
 
+import { Private } from "./Private";
+
 const STATUS: Record<string, { label: string; token: string }> = {
   reviewing: { label: "Reviewing", token: "--status-trade-proposed" },
   proposed: { label: "Proposed", token: "--status-trade-proposed" },
@@ -45,8 +47,10 @@ export function Pnl({ value, className }: { value: number | null | undefined; cl
   if (value == null) return <span className={cn("font-mono text-muted-foreground", className)}>—</span>;
   return (
     <span className={cn("font-mono", value > 0 && "text-pnl-up", value < 0 && "text-pnl-down", className)}>
-      {value > 0 ? "+" : ""}
-      {inr2.format(value)}
+      <Private>
+        {value > 0 ? "+" : ""}
+        {inr2.format(value)}
+      </Private>
     </span>
   );
 }

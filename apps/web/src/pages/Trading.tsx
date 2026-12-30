@@ -22,10 +22,11 @@ import { EmptyState, Page, SectionTitle } from "@/components/layout/Layout";
 import { DeskTable, RunnerPill } from "@/components/trading/Presence";
 import { Stat, StatStrip } from "@/components/trading/Stats";
 import { DecisionTable, deskHref, Pnl, PositionTable, price, setupLabel, Side, StatusBadge } from "@/components/trading/bits";
-import { cn, formatUsd, timeAgo } from "@/lib/utils";
+import { dollars, Private, PrivateText, rupees } from "@/components/trading/Private";
+import { isMoneyKey } from "@/lib/privacy";
+import { cn, timeAgo } from "@/lib/utils";
 
 /** Whole rupees with Indian grouping, for compact sub-lines. */
-const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 const todayIst = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -58,20 +59,20 @@ export function FloorPage() {
           label="Account balance"
           value={a?.balance != null ? rupees(a.balance) : "—"}
           sub={snap?.broker_error ? "broker unreachable"
-            : snap?.available_cash != null ? `${rupees(snap.available_cash)} available`
+            : snap?.available_cash != null ? <>{rupees(snap.available_cash)} available</>
             : "waiting for the first reading"}
         />
         <Stat
           label="Account P&L today"
           value={<Pnl value={snap?.broker_day_pnl ?? null} />}
           meter={pct(snap?.broker_day_pnl, a?.loss_limit_inr)}
-          sub={a?.loss_limit_inr != null ? `halts at −${rupees(a.loss_limit_inr)}` : snap?.broker_error ? "broker unreachable" : "—"}
+          sub={a?.loss_limit_inr != null ? <>halts at −{rupees(a.loss_limit_inr)}</> : snap?.broker_error ? "broker unreachable" : "—"}
         />
         <Stat
           label="Paper P&L today"
           value={<Pnl value={s?.day_pnl ?? 0} />}
           meter={pct(snap?.paper_day_pnl ?? s?.day_pnl, a?.paper_loss_limit_inr)}
-          sub={a?.paper_loss_limit_inr != null ? `halts at −${rupees(a.paper_loss_limit_inr)}` : `realized ${rupees(s?.realized_pnl ?? 0)}`}
+          sub={a?.paper_loss_limit_inr != null ? <>halts at −{rupees(a.paper_loss_limit_inr)}</> : <>realized {rupees(s?.realized_pnl ?? 0)}</>}
         />
         <Stat label="Open positions" value={s?.open_positions ?? 0}
               sub={`${s?.trades_today ?? 0} ${s?.trades_today === 1 ? "trade" : "trades"} today`} />
@@ -97,8 +98,11 @@ export function FloorPage() {
       </StatStrip>
       {a?.balance != null && a.paper_capital_inr > a.balance && (
         <p className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          <Info className="size-3" /> Paper desks trade on {rupees(a.paper_capital_inr)}; the real account holds {rupees(a.balance)}.
-          Set desk capital to what you would actually trade before going live.
+          <Info className="size-3 shrink-0" />
+          <span>
+            Paper desks trade on {rupees(a.paper_capital_inr)}; the real account holds {rupees(a.balance)}. Set desk
+            capital to what you would actually trade before going live.
+          </span>
         </p>
       )}
 
@@ -181,21 +185,21 @@ export function VerdictCard({ step, run }: { step: ReviewStep; run?: AgentRun })
         {v?.confidence != null && <span>confidence {Math.round(v.confidence * 100)}%</span>}
         {run && (
           <span className="ml-auto font-mono">
-            {run.model} · {run.latency_ms ?? "—"} ms · {formatUsd(run.cost_usd)}
+            {run.model} · {run.latency_ms ?? "—"} ms · {dollars(run.cost_usd)}
           </span>
         )}
       </div>
-      {v?.summary && <p>{v.summary}</p>}
+      {v?.summary && <p><PrivateText text={v.summary} /></p>}
       {v?.reasons && (
         <ul className="list-disc pl-5">
           {v.reasons.map((r) => (
-            <li key={r}>{r}</li>
+            <li key={r}><PrivateText text={r} /></li>
           ))}
         </ul>
       )}
-      {!v && <p className="text-muted-foreground">{step.note}</p>}
+      {!v && <p className="text-muted-foreground"><PrivateText text={step.note} /></p>}
       {(v?.risks?.length || v?.flags?.length) ? (
-        <p className="mt-2 text-xs text-muted-foreground">Watch: {(v?.risks ?? v?.flags ?? []).join("; ")}</p>
+        <p className="mt-2 text-xs text-muted-foreground">Watch: <PrivateText text={(v?.risks ?? v?.flags ?? []).join("; ")} /></p>
       ) : null}
       {run?.error && <p className="mt-2 text-xs text-destructive">{run.error}</p>}
     </div>
@@ -264,7 +268,7 @@ export function DecisionDetailPage() {
               title={crypto ? `Sizing: ${d.gate.action === "block" ? "not taken" : "taken"}` : `Risk gate: ${d.gate.action}`}
               meta={d.gate.action === "block" ? undefined : `qty ${d.gate.qty}`}
             >
-              {d.gate.reasons.length > 0 && <p className="text-sm text-muted-foreground">{d.gate.reasons.join(". ")}</p>}
+              {d.gate.reasons.length > 0 && <p className="text-sm text-muted-foreground"><PrivateText text={d.gate.reasons.join(". ")} /></p>}
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {Object.entries(d.gate.checks).map(([k, ok]) => (
                   <span key={k} className={cn("rounded border px-1.5 py-0.5 font-mono text-[10px]", ok ? "border-border text-muted-foreground" : "border-destructive/50 text-destructive")}>
@@ -295,7 +299,7 @@ export function DecisionDetailPage() {
               meta={new Date(p.closed_at).toLocaleString("en-IN", { hour12: false })}
             >
               <p className="text-sm text-muted-foreground">
-                Gross <Pnl value={p.gross_pnl} /> − {crypto ? "exchange fees" : "charges"} {price(p.charges)}
+                Gross <Pnl value={p.gross_pnl} /> − {crypto ? "exchange fees" : "charges"} <Private>{price(p.charges)}</Private>
               </p>
             </TimelineItem>
           )}
@@ -312,9 +316,9 @@ export function DecisionDetailPage() {
             ...(d.scan_run_id ? [["Scan", <Link key="sc" to={`/scans/${d.scan_run_id}`} className="hover:underline">timeline →</Link>] as [string, React.ReactNode]] : []),
             ["Review mode", d.review.mode ?? "—"],
             ["Final qty", String(d.final_qty ?? 0)],
-            ["LLM cost", formatUsd(cost)],
+            ["LLM cost", dollars(cost)],
           ]} />
-          <Props title="Features" rows={featureRows(d.features)} />
+          <Props title="Features" rows={featureRows(d.features).map(([k, v]) => [k, isMoneyKey(k) ? <Private key={k}>{v}</Private> : v])} />
           <Props title="Config versions" rows={Object.entries(d.config_versions).map(([k, v]) => [k, `v${v}`])} />
           <Props title="IDs" rows={[["decision", d.id.slice(0, 8)], ["scan", d.scan_run_id?.slice(0, 8) ?? "—"], ...d.agent_runs.map((r) => [`run:${r.agent_key}`, r.id.slice(0, 8)] as [string, string])]} />
         </aside>
@@ -529,8 +533,8 @@ export function CostsPage() {
   return (
     <Page title="Costs">
       <p className="mb-6 text-sm text-muted-foreground">
-        Month to date: <span className="font-mono text-foreground">{formatUsd(c?.month_total_usd ?? 0)}</span> of{" "}
-        <span className="font-mono">{formatUsd(status.data?.llm_budget_usd ?? 0)}</span> firm budget. At the limit the firm
+        Month to date: <span className="font-mono text-foreground">{dollars(c?.month_total_usd ?? 0)}</span> of{" "}
+        <span className="font-mono">{dollars(status.data?.llm_budget_usd ?? 0)}</span> firm budget. At the limit the firm
         falls back to deterministic-only mode (Settings → Firm).
       </p>
       <SectionTitle>Budget by agent</SectionTitle>
@@ -551,8 +555,8 @@ export function CostsPage() {
             return (
               <tr key={a.key}>
                 <td className="py-2"><Link to={`/agents/${a.key}`} className="hover:underline">{a.data.name}</Link></td>
-                <td className="text-right font-mono">{formatUsd(spent)}</td>
-                <td className="text-right font-mono text-muted-foreground">{budget > 0 ? formatUsd(budget) : "unlimited"}</td>
+                <td className="text-right font-mono">{dollars(spent)}</td>
+                <td className="text-right font-mono text-muted-foreground">{budget > 0 ? dollars(budget) : "unlimited"}</td>
                 <td className="pl-6">
                   <div className="h-1.5 w-full rounded-full bg-muted">
                     <div className="h-1.5 rounded-full" style={{ width: `${pct}%`, background: pct >= 80 ? "var(--chart-pnl-down)" : "var(--orion-accent)" }} />
@@ -565,7 +569,25 @@ export function CostsPage() {
       </table></div>
       <SectionTitle>By model this month</SectionTitle>
       {c?.by_agent.length ? (
-        <div className="table-scroll"><table className="w-full text-sm">
+        <>
+        <ul className="divide-y divide-border border-y border-border md:hidden">
+          {c.by_agent.map((a) => (
+            <li key={`${a.agent_key}-${a.model}`} className="flex items-start gap-3 py-2.5">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm">{agents.data?.find((x) => x.key === a.agent_key)?.data.name ?? a.agent_key}</span>
+                <span className="block truncate font-mono text-xs text-muted-foreground">{a.model}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {a.input_tokens.toLocaleString()} tokens in, {a.output_tokens.toLocaleString()} out
+                </span>
+              </span>
+              <span className="shrink-0 text-right">
+                <span className="block font-mono text-sm">{dollars(a.cost_usd)}</span>
+                <span className="block text-xs text-muted-foreground">{a.runs} runs{a.failed > 0 && `, ${a.failed} failed`}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="table-scroll hidden md:block"><table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
               <th className="py-2 font-medium">Agent</th>
@@ -584,11 +606,12 @@ export function CostsPage() {
                 <td className="text-right font-mono">{a.runs}</td>
                 <td className="text-right font-mono">{a.failed}</td>
                 <td className="text-right font-mono text-xs">{a.input_tokens.toLocaleString()} / {a.output_tokens.toLocaleString()}</td>
-                <td className="text-right font-mono">{formatUsd(a.cost_usd)}</td>
+                <td className="text-right font-mono">{dollars(a.cost_usd)}</td>
               </tr>
             ))}
           </tbody>
         </table></div>
+        </>
       ) : (
         <EmptyState title="No LLM spend this month" body="Agent runs appear here with their tokens and cost." />
       )}

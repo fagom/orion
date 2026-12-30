@@ -24,14 +24,14 @@ export function BarChart({
   series,
   data,
   signed = false,
-  format = (n: number) => String(n),
+  format = String,
 }: {
   title: string;
   subtitle: string;
   series: Series[];
   data: DayDatum[];
   signed?: boolean;
-  format?: (n: number) => string;
+  format?: (n: number) => React.ReactNode;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const plotW = W - PAD.left - PAD.right;

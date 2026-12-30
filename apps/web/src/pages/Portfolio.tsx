@@ -17,9 +17,10 @@ import { ApprovalCard } from "@/components/trading/Approvals";
 import { Pnl, price, Side } from "@/components/trading/bits";
 import { Stat, StatStrip } from "@/components/trading/Stats";
 import { Button } from "@/components/ui/button";
+import { Private, PrivateText, rupees } from "@/components/trading/Private";
+import { useAmountsHidden } from "@/lib/privacy";
 import { cn, timeAgo } from "@/lib/utils";
 
-const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const pct = (n: unknown) => (typeof n === "number" ? `${(n * 100).toFixed(1)}%` : "—");
 const TH = "py-2 font-medium";
 const HEAD = "border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase";
@@ -48,6 +49,7 @@ function Quiet({ children }: { children: React.ReactNode }) {
 }
 
 export function PortfolioPage() {
+  const hidden = useAmountsHidden();
   const book = useLtBook();
   const pending = useLtOrders("pending_approval");
   const runs = useLtRuns();
@@ -76,9 +78,9 @@ export function PortfolioPage() {
       </p>
 
       <StatStrip>
-        <Stat label="Book value" value={b ? rupees(b.book_value) : "—"} sub={b ? `started with ${rupees(b.capital)}` : ""} />
-        <Stat label="P&L" value={<Pnl value={b?.pnl ?? 0} />} sub={b ? `${b.pnl_pct.toFixed(2)}% · charges ${rupees(b.charges)}` : ""} />
-        <Stat label="Invested" value={b ? rupees(b.value) : "—"} sub={b ? `cost ${rupees(b.invested)}` : ""} />
+        <Stat label="Book value" value={b ? rupees(b.book_value) : "—"} sub={b ? <>started with {rupees(b.capital)}</> : ""} />
+        <Stat label="P&L" value={<Pnl value={b?.pnl ?? 0} />} sub={b ? <>{b.pnl_pct.toFixed(2)}% · charges {rupees(b.charges)}</> : ""} />
+        <Stat label="Invested" value={b ? rupees(b.value) : "—"} sub={b ? <>cost {rupees(b.invested)}</> : ""} />
         <Stat label="Cash" value={b ? rupees(b.cash) : "—"} sub={b && b.book_value ? `${((b.cash / b.book_value) * 100).toFixed(1)}% of the book` : ""} />
         <Stat label="Holdings" value={b?.holdings.length ?? 0} sub={`of ${cfg.data?.data.max_holdings ?? "—"} max`} />
       </StatStrip>
@@ -113,7 +115,7 @@ export function PortfolioPage() {
             </thead>
             <tbody className="divide-y divide-border">
               {b.holdings.map((h) => (
-                <tr key={h.symbol} title={h.thesis ?? undefined}>
+                <tr key={h.symbol} title={hidden ? undefined : h.thesis ?? undefined}>
                   <td className="py-2 font-mono">{h.symbol}</td>
                   <td className="text-xs text-muted-foreground">{h.sector.startsWith("other:") ? "—" : h.sector}</td>
                   <td className="text-right font-mono tabular-nums">{h.qty}</td>
@@ -142,6 +144,7 @@ export function PortfolioPage() {
 }
 
 function LatestRun() {
+  const hidden = useAmountsHidden();
   const runs = useLtRuns();
   const latest = runs.data?.[0];
   const run = useLtRun(latest?.id);
@@ -187,7 +190,7 @@ function LatestRun() {
                 <td className="text-right font-mono tabular-nums">{o.qty}</td>
                 <td className="text-right font-mono tabular-nums">{rupees(o.notional)}</td>
                 <td className="text-right font-mono tabular-nums">{o.target_weight_pct ?? "—"}%</td>
-                <td className="max-w-md truncate pl-6 text-xs text-muted-foreground" title={o.reason}>{o.reason}</td>
+                <td className="max-w-md truncate pl-6 text-xs text-muted-foreground" title={hidden ? undefined : o.reason}><PrivateText text={o.reason} /></td>
                 <td className={cn("text-xs", ORDER_STATUS[o.status])}>
                   {o.status.replace("_", " ")}{o.status === "filled" && o.fill_price ? ` @ ${price(o.fill_price)}` : ""}
                 </td>
@@ -205,10 +208,10 @@ function LatestRun() {
                 <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open:rotate-90" />
                 <span className="font-mono">{t.symbol}</span>
                 <Conviction n={t.conviction} />
-                <span className="line-clamp-1 flex-1 text-xs text-muted-foreground">{t.thesis}</span>
+                <span className="line-clamp-1 flex-1 text-xs text-muted-foreground"><PrivateText text={t.thesis} /></span>
               </summary>
-              <p className="mt-3 leading-relaxed">{t.thesis}</p>
-              <p className="mt-2 text-xs text-muted-foreground">Risks: {t.risks.join("; ")}</p>
+              <p className="mt-3 leading-relaxed"><PrivateText text={t.thesis} /></p>
+              <p className="mt-2 text-xs text-muted-foreground">Risks: <PrivateText text={t.risks.join("; ")} /></p>
               <p className="mt-1 text-xs text-muted-foreground">Exit if: {t.invalidation}</p>
             </details>
           ))}
@@ -283,7 +286,7 @@ function BrokerAccount() {
             {holdings.data.holdings.map((h) => (
               <tr key={`${h.exchange}:${h.symbol}`}>
                 <td className="py-2 font-mono">{h.symbol}</td>
-                <td className="text-right font-mono">{h.quantity}</td>
+                <td className="text-right font-mono"><Private>{h.quantity}</Private></td>
                 <td className="text-right"><Pnl value={h.pnl} /></td>
                 <td className="text-right font-mono">{h.pnlpercent?.toFixed(2)}%</td>
               </tr>
@@ -316,7 +319,7 @@ function BrokerAccount() {
               <tr key={`${p.exchange}:${p.symbol}:${p.product}`}>
                 <td className="py-2 font-mono">{p.symbol}</td>
                 <td className="text-xs text-muted-foreground">{p.product}</td>
-                <td className="text-right font-mono">{p.quantity}</td>
+                <td className="text-right font-mono"><Private>{p.quantity}</Private></td>
                 <td className="text-right font-mono">{price(Number(p.average_price))}</td>
                 <td className="text-right font-mono">{price(Number(p.ltp))}</td>
                 <td className="text-right"><Pnl value={Number(p.pnl)} /></td>

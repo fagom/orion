@@ -14,10 +14,13 @@ import { Page, SectionTitle } from "@/components/layout/Layout";
 import { Pnl } from "@/components/trading/bits";
 import { Stat, StatStrip } from "@/components/trading/Stats";
 import { Button } from "@/components/ui/button";
+import { Private, PrivateText } from "@/components/trading/Private";
 import { cn, timeAgo } from "@/lib/utils";
 
 const RULES: Record<string, string> = { donchian55: "Donchian", ema20_50: "EMA 20/50" };
-const usdt = (n: number) => `${n < 0 ? "−" : ""}${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 2 })} USDT`;
+const usdt = (n: number) => (
+  <Private>{`${n < 0 ? "−" : ""}${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 2 })} USDT`}</Private>
+);
 const px = (n: number | null | undefined) =>
   n == null ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: n >= 1000 ? 1 : n >= 10 ? 2 : 4 });
 const coin = (s: string) => s.replace(/USDFUT$/, "");
@@ -110,7 +113,7 @@ export function CryptoPage() {
             key={r.strategy}
             label={RULES[r.strategy] ?? r.strategy}
             value={usdt(r.equity)}
-            sub={`${r.trades} trades${r.trades ? ` · ${Math.round((r.wins / r.trades) * 100)}% won` : ""} · realised ${usdt(r.realized)} · open ${usdt(r.unrealized)} · fees ${usdt(r.fees)} · funding ${usdt(r.funding)}`}
+            sub={<>{r.trades} trades{r.trades ? ` · ${Math.round((r.wins / r.trades) * 100)}% won` : ""} · realised {usdt(r.realized)} · open {usdt(r.unrealized)} · fees {usdt(r.fees)} · funding {usdt(r.funding)}</>}
           />
         ))}
       </StatStrip>
@@ -195,9 +198,9 @@ export function CryptoPage() {
                 <td className="text-muted-foreground">{s.reason}</td>
                 <td className={SIGNAL_STATUS[s.status]}>
                   {s.status}
-                  {s.status_reason && <span className="ml-1 text-xs text-muted-foreground">· {s.status_reason}</span>}
+                  {s.status_reason && <span className="ml-1 text-xs text-muted-foreground">· <PrivateText text={s.status_reason} /></span>}
                   {s.review?.mode === "agent" && s.review.note && (
-                    <div className="text-xs text-muted-foreground">Analyst: {s.review.note}</div>
+                    <div className="text-xs text-muted-foreground">Analyst: <PrivateText text={s.review.note} /></div>
                   )}
                 </td>
               </tr>
@@ -244,7 +247,7 @@ export function CryptoPage() {
               <span className="font-mono">{utc(r.bar_ts)}</span>
               <span className={r.status === "failed" ? "text-destructive" : "text-muted-foreground"}>{r.status.replace("_", " ")}</span>
               <span>{r.signals} signals</span>
-              <span className="ml-auto text-muted-foreground">{r.error ?? r.notes.at(-1) ?? ""} · {timeAgo(r.started_at)}</span>
+              <span className="ml-auto text-muted-foreground"><PrivateText text={r.error ?? r.notes.at(-1)} /> · {timeAgo(r.started_at)}</span>
             </li>
           ))}
         </ul>

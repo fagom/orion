@@ -228,7 +228,9 @@ def test_shared_pages_list_the_crypto_desk_and_its_rupee_pnl(clean_engine, monke
         assert st["open_positions"] >= 3
         assert len(c.get("/api/positions?status=open").json()) == 3
         assert any(e["desk"] == "crypto" for e in c.get("/api/live?hours=168").json()["events"])
-        assert c.get("/api/widget/summary").status_code == 200
+        key = c.post("/api/widget-keys", json={}).json()["key"]
+        widget = c.get("/api/widget", headers={"Authorization": f"Bearer {key}"})
+        assert widget.status_code == 200 and "crypto" in {x["key"] for x in widget.json()["desks"]}
 
 
 def test_funding_is_charged_at_each_settlement_held_through(clean_engine):

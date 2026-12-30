@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pandas as pd
 
 from sqlalchemy import Engine, text
@@ -351,6 +352,10 @@ class Recorder:
                 res.snapshots += 1
             except (OpenAlgoError, IndexError) as e:
                 res.errors.append(f"{underlying} chain: {e}")
+            except httpx.TransportError as e:
+                # The runner checks stops between snapshots: do not queue one long timeout per underlying.
+                res.errors.append(f"{underlying} chain: {str(e) or type(e).__name__}; skipped the rest")
+                break
             self._pause()
         return self._done(run_id, res, "Chain snapshot")
 

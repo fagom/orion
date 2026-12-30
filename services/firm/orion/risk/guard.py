@@ -27,7 +27,7 @@ from datetime import datetime
 from sqlalchemy import Engine, text
 
 from orion.config.schema import AccountGuardConfig
-from orion.data.openalgo_client import OpenAlgoError, as_float
+from orion.data.openalgo_client import UNAVAILABLE, as_float
 
 
 @dataclass
@@ -98,8 +98,8 @@ class AccountGuard:
             return GuardReading(None, None, None, None, paper)
         try:
             f = self.client.call("funds") or {}
-        except OpenAlgoError as e:
-            return GuardReading(None, None, None, None, paper, broker_error=str(e)[:300])
+        except UNAVAILABLE as e:  # still judge the paper book below
+            return GuardReading(None, None, None, None, paper, broker_error=(str(e) or type(e).__name__)[:300])
         realized, unrealized = as_float(f.get("m2mrealized")), as_float(f.get("m2munrealized"))
         day = None if realized is None and unrealized is None else (realized or 0) + (unrealized or 0)
         return GuardReading(as_float(f.get("availablecash")), as_float(f.get("collateral")),

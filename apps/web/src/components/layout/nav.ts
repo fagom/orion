@@ -23,6 +23,7 @@ export const NAV: NavGroup[] = [
       { to: "/expiries", label: "Expiries" },
     ],
   },
+  { to: "/charts", label: "Charts", icon: ChartCandlestick, tabs: [{ to: "/charts", label: "Charts" }] },
   {
     to: "/decisions", label: "Trades", icon: ListChecks, also: ["/scans"],
     tabs: [
@@ -42,7 +43,6 @@ export const NAV: NavGroup[] = [
       { to: "/crypto", label: "Crypto" },
     ],
   },
-  { to: "/charts", label: "Charts", icon: ChartCandlestick, tabs: [{ to: "/charts", label: "Charts" }] },
   {
     to: "/agents", label: "Team", icon: Users, also: ["/config/agent"],
     tabs: [

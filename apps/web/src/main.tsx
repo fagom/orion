@@ -34,7 +34,9 @@ import {
   RoutinesPage,
   StrategiesPage,
 } from "@/pages/Trading";
+import { ResultsPage } from "@/pages/Results";
 import { ScanPage } from "@/pages/Scan";
+import { TodayPage } from "@/pages/Today";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 5_000, retry: 1, refetchOnWindowFocus: true } },
@@ -48,7 +50,9 @@ const router = createBrowserRouter([
       </AuthGate>
     ),
     children: [
-      { path: "/", element: <Dashboard /> },
+      { path: "/", element: <TodayPage /> },
+      { path: "/dashboard", element: <Dashboard /> },
+      { path: "/results", element: <ResultsPage /> },
       { path: "/inbox", element: <InboxPage /> },
       { path: "/live", element: <LivePage /> },
       { path: "/charts", element: <ChartsPage /> },

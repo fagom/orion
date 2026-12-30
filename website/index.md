@@ -6,7 +6,7 @@ titleTemplate: An agent-run paper trading firm for Indian markets
 hero:
   name: Orion
   text: A trading firm run by agents, on paper.
-  tagline: Rule-based setups on NSE index options and MCX, reviewed by Claude agents arranged like a firm, behind a deterministic risk gate. Read-only via your own OpenAlgo. Every decision is explained.
+  tagline: Rule-based setups on index, stock and MCX options, reviewed by Claude agents arranged like a firm, behind a deterministic risk gate. Read-only via your own OpenAlgo. Every decision is explained.
   image:
     src: /logo.png
     alt: Orion
@@ -61,9 +61,9 @@ features:
 </div>
 
 <div class="home-section">
-  <h2>The trading floor</h2>
-  <p class="lead">Desk status and next scan, open positions, today's decisions, and a "Scan now" button. Works on a phone too.</p>
-  <div class="home-shot"><img src="/screenshots/floor.png" alt="Orion trading floor" /></div>
+  <h2>The day at a glance</h2>
+  <p class="lead">Every desk's trades and ideas on one timeline, the next scan, and what needs you. Works on a phone too.</p>
+  <div class="home-shot"><img src="/screenshots/overview.png" alt="Orion's Overview page" /></div>
 </div>
 
 <p class="home-note">Orion is a research and paper-trading tool. Its results are simulations with modelled fills and charges, and small samples. Nothing here is investment advice.</p>

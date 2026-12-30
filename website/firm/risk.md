@@ -23,5 +23,19 @@ Its checks show as chips on the decision page.
 ## Account guard
 
 Every 30 seconds it reads the **real** account through OpenAlgo (`funds`, `positionbook`) together with Orion's
-paper P&L, and halts new entries for the day when either loss limit is hit. A halt shows as a banner and an
-Inbox item, and can send a push alert.
+paper P&L, and halts new entries for the day when either loss limit is hit, closing the intraday desks' open paper
+trades (a setting, on by default). A halt shows as a banner and an Inbox item, and can send a push alert.
+
+## When OpenAlgo fails
+
+A timeout or an error answer costs only the request that failed:
+
+| Part | What happens |
+|---|---|
+| Account guard | Records the broker as unreachable and still enforces the paper loss limit |
+| Stops and targets | Checked on every trade that has a live price; the others wait for the next pass |
+| Loss-limit halt | Still closes open trades, at the last seen price |
+| Square-off | Uses the last seen price; a trade that never had one waits for a quote |
+| Chain snapshot | Keeps what it has and stops at the first timeout, so stop checks are not held up |
+
+A request can take up to 15 seconds to time out, and stops are not checked during that wait.

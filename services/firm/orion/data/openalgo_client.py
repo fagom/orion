@@ -66,6 +66,11 @@ class OpenAlgoError(RuntimeError):
         self.status_code = status_code
 
 
+#: Everything that means "no answer to use right now": an error answer, or none at all (timeout, connection lost).
+#: `call` lets network errors through as they are, so a caller that must carry on has to catch both.
+UNAVAILABLE = (OpenAlgoError, httpx.TransportError)
+
+
 class OpenAlgoReadClient:
     def __init__(self, settings: Settings | None = None, *, transport: httpx.BaseTransport | None = None,
                  host: str | None = None, api_key: str | None = None):

@@ -7,13 +7,16 @@ is each open symbol trading (as high/low/last since the previous check).
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 from typing import Protocol
 
 import pandas as pd
 
 from orion.data.candles import CandleStore, completed, empty_bars, interval_delta, parse_history
-from orion.data.openalgo_client import OpenAlgoReadClient
+from orion.data.openalgo_client import UNAVAILABLE, OpenAlgoReadClient
+
+log = logging.getLogger("orion.market")
 
 
 class MarketData(Protocol):
@@ -23,7 +26,7 @@ class MarketData(Protocol):
 
     def marks(self, held: list[tuple[str, str, datetime]], now: datetime) -> dict[str, tuple[float, float, float]]:
         """For each held (symbol, exchange, opened_at): (high, low, last) since the previous check,
-        never earlier than the position's entry."""
+        never earlier than the position's entry. Symbols without a price right now are left out."""
         ...
 
 
@@ -69,7 +72,12 @@ class OpenAlgoMarket:
                 rest.append((s, e))
         if not rest:
             return out
-        data = self.client.multiquotes(rest)
+        try:
+            data = self.client.multiquotes(rest)
+        except UNAVAILABLE as e:
+            # Stops, square-off and the loss-limit halt all start here: keep the prices we do have.
+            log.warning("No quotes for %s (%s)", ", ".join(s for s, _ in rest), str(e) or type(e).__name__)
+            return out
         # OpenAlgo multiquotes returns a list of {symbol, exchange, data: {ltp, ...}}.
         for item in data if isinstance(data, list) else data.get("results", []):
             sym = item.get("symbol")

@@ -614,7 +614,7 @@ class IntradayEngine:
             square_t = snap.session(p.desk_key).square_off if desk else snap.paper.square_off_time
             square_off = now.time() >= _hhmm(square_t)
             mark = marks.get(p.symbol)
-            if mark is None and not square_off:
+            if mark is None and (not square_off or p.last_price is None):
                 continue
             high, low, last = mark if mark else (p.last_price, p.last_price, p.last_price)
             bar = interval_delta(desk.timeframe) if desk else timedelta(minutes=5)

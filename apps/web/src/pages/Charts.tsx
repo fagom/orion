@@ -49,11 +49,13 @@ import {
   useChartInstruments,
   useChartTrades,
 } from "@/api/client";
+import { BarCountdown } from "@/components/chart/BarCountdown";
 import { heikinAshi, registerOrionIndicators } from "@/components/chart/indicators";
 import { type LevelMark, registerOrionOverlays, type TradeMark } from "@/components/chart/overlays";
 import { chartStyles, DOWN, UP } from "@/components/chart/theme";
 import { PageHeader } from "@/components/layout/Layout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { sessionOpen } from "@/lib/bars";
 import { useAmountsHidden } from "@/lib/privacy";
 import { usePhone } from "@/lib/usePhone";
 import { cn } from "@/lib/utils";
@@ -205,17 +207,6 @@ type SavedDrawing = Pick<OverlayCreate, "name" | "points" | "extendData" | "lock
 
 const IST_MS = 5.5 * 3600_000;
 const istDay = (ts: number) => Math.floor((ts + IST_MS) / 86_400_000);
-
-/** Is the exchange's regular session running now (IST, weekdays)? Holidays aren't known here; a quote that
- *  doesn't move just leaves the last bar as it is. */
-function sessionOpen(exchange: string, now = Date.now()) {
-  if (exchange === "CRYPTO") return true; // crypto trades around the clock
-  const d = new Date(now + IST_MS);
-  const dow = d.getUTCDay();
-  if (dow === 0 || dow === 6) return false;
-  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return exchange === "MCX" ? m >= 9 * 60 && m < 23 * 60 + 55 : m >= 9 * 60 + 15 && m < 15 * 60 + 30;
-}
 
 /** Start of the bar a trade at `t` belongs to, or null when it's before the loaded history. */
 function barAt(bars: KLineData[], t: number): KLineData | null {
@@ -817,6 +808,7 @@ export function ChartsPage() {
               </button>
             ))}
           </div>
+          <BarCountdown exchange={prefs.exchange} interval={prefs.interval} />
           <Divider />
           <ChartKindPicker value={prefs.kind} onChange={(kind) => setPrefs({ kind })} />
           <IndicatorPicker

@@ -54,6 +54,7 @@ import { type LevelMark, registerOrionOverlays, type TradeMark } from "@/compone
 import { chartStyles, DOWN, UP } from "@/components/chart/theme";
 import { PageHeader } from "@/components/layout/Layout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useAmountsHidden } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
 
 registerOrionIndicators();
@@ -567,6 +568,7 @@ export function ChartsPage() {
 
   // ---- Orion's trades ---------------------------------------------------
   const trades = useChartTrades(prefs.symbol, prefs.exchange, prefs.underlying, prefs.trades);
+  const amountsHidden = useAmountsHidden(); // the labels are drawn on a canvas, so CSS cannot blur them
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -575,8 +577,8 @@ export function ChartsPage() {
     const bars = rawRef.current;
     if (!bars.length) return;
     const lastTs = bars[bars.length - 1]!.timestamp;
-    for (const t of trades.data) drawTrade(chart, bars, lastTs, t);
-  }, [trades.data, prefs.trades, dataVersion]);
+    for (const t of trades.data) drawTrade(chart, bars, lastTs, t, amountsHidden);
+  }, [trades.data, prefs.trades, dataVersion, amountsHidden]);
 
   // ---- drawings ---------------------------------------------------------
   const saveDrawings = useCallback(() => {
@@ -855,7 +857,7 @@ export function ChartsPage() {
 
 // ---------------------------------------------------------- trade drawing --
 
-function drawTrade(chart: Chart, bars: KLineData[], lastTs: number, t: ChartTrade) {
+function drawTrade(chart: Chart, bars: KLineData[], lastTs: number, t: ChartTrade, amountsHidden: boolean) {
   const opened = Date.parse(t.opened_at);
   const closed = t.closed_at ? Date.parse(t.closed_at) : null;
   const entryBar = barAt(bars, opened);
@@ -879,7 +881,7 @@ function drawTrade(chart: Chart, bars: KLineData[], lastTs: number, t: ChartTrad
   const exitValue = closed !== null ? (isOption ? exitBar?.close : (t.exit_price ?? undefined)) : undefined;
   const exitLabel =
     closed !== null
-      ? `${(t.exit_reason ?? "exit").replace(/_/g, " ")}${pnl !== null ? ` ${money(pnl)}` : ""}`
+      ? `${(t.exit_reason ?? "exit").replace(/_/g, " ")}${pnl !== null && !amountsHidden ? ` ${money(pnl)}` : ""}`
       : undefined;
 
   if (entryBar && entryValue !== undefined) {

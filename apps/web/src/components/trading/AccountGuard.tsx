@@ -2,6 +2,7 @@ import { OctagonX } from "lucide-react";
 import { useState } from "react";
 
 import { useAccount, useResumeTrading } from "@/api/client";
+import { PrivateText } from "@/components/trading/Private";
 import { Button } from "@/components/ui/button";
 import { timeAgo } from "@/lib/utils";
 
@@ -16,7 +17,7 @@ export function HaltBanner() {
     <div className="flex items-center gap-3 border-b border-destructive/40 bg-destructive/15 px-6 py-3 text-sm">
       <OctagonX className="size-4 shrink-0 text-destructive" />
       <div className="min-w-0 flex-1">
-        <span className="font-medium">Trading halted for today.</span> {a.halt.reason}
+        <span className="font-medium">Trading halted for today.</span> <PrivateText text={a.halt.reason} />
         {a.halt.flattened > 0 && <span className="text-muted-foreground"> · closed {a.halt.flattened} paper positions</span>}
         <span className="text-muted-foreground"> · {timeAgo(a.halt.halted_at)}</span>
       </div>

@@ -1,5 +1,6 @@
 import { useAccount, useLtOrders } from "@/api/client";
 import { ApprovalCard } from "@/components/trading/Approvals";
+import { PrivateText } from "@/components/trading/Private";
 import { EmptyState, Page } from "@/components/layout/Layout";
 
 export function InboxPage() {
@@ -17,7 +18,7 @@ export function InboxPage() {
               Account guard · {new Date(a.halt.halted_at).toLocaleString("en-IN", { hour12: false })}
             </span>
             <span className="text-base font-medium">Trading is halted for today</span>
-            <p className="text-sm text-muted-foreground">{a.halt.reason}. Use the banner above to resume if you want to override it.</p>
+            <p className="text-sm text-muted-foreground"><PrivateText text={a.halt.reason} />. Use the banner above to resume if you want to override it.</p>
           </div>
         )}
         {orders.map((o) => (

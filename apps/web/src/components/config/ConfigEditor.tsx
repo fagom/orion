@@ -19,6 +19,8 @@ import {
   useVersions,
 } from "@/api/client";
 import { SchemaForm } from "@/components/schema-form/SchemaForm";
+import { Private } from "@/components/trading/Private";
+import { isMoneyKey } from "@/lib/privacy";
 import { sameValue } from "@/components/schema-form/schema-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -173,7 +175,7 @@ function YamlTab({
       </p>
       <Textarea
         aria-label="YAML configuration"
-        className="min-h-[28rem] font-mono text-xs leading-5"
+        className={cn("min-h-[28rem] font-mono text-xs leading-5", Object.keys(value).some(isMoneyKey) && "private")}
         spellCheck={false}
         value={text}
         onChange={(e) => {
@@ -274,15 +276,18 @@ function VersionDiff({ from, to }: { from: ConfigVersion; to: ConfigVersion }) {
   );
   if (from.version === to.version) return <p className="text-sm text-muted-foreground">This is the active version.</p>;
   if (keys.length === 0) return <p className="text-sm text-muted-foreground">No differences.</p>;
-  const fmt = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+  const show = (k: string, v: unknown) => {
+    const text = typeof v === "string" ? v : JSON.stringify(v);
+    return isMoneyKey(k) ? <Private>{text}</Private> : text;
+  };
   return (
     <div className="overflow-hidden rounded-md border border-border">
       {keys.map((k) => (
         <div key={k} className="grid grid-cols-[12rem_1fr] border-b border-border text-xs last:border-b-0">
           <div className="bg-muted/40 px-3 py-2 font-mono">{k}</div>
           <div className="flex flex-col gap-1 px-3 py-2 font-mono">
-            <span className="whitespace-pre-wrap break-all text-[var(--pnl-down)]">− {fmt(from.data[k])}</span>
-            <span className="whitespace-pre-wrap break-all text-[var(--pnl-up)]">+ {fmt(to.data[k])}</span>
+            <span className="whitespace-pre-wrap break-all text-[var(--pnl-down)]">− {show(k, from.data[k])}</span>
+            <span className="whitespace-pre-wrap break-all text-[var(--pnl-up)]">+ {show(k, to.data[k])}</span>
           </div>
         </div>
       ))}

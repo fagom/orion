@@ -1669,3 +1669,9 @@ html:has(.paperclip-app-shell[data-keyboard-open="true"] [data-classic-task-shel
   .live-ring, .live-slide-in, .live-pop, .live-track, .live-comet, .live-sweep, .live-thinking span,
   .live-caret::after, .live-shake, .live-ping { animation: none !important; }
 }
+
+/* "Hide amounts" (lib/privacy.ts): blur money values. A focused field is readable so it can be edited. */
+.amounts-hidden .private:not(:focus) {
+  filter: blur(0.45em);
+  user-select: none;
+}

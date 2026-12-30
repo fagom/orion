@@ -13,9 +13,9 @@ import { Page, SectionTitle } from "@/components/layout/Layout";
 import { Pnl, price } from "@/components/trading/bits";
 import { Stat, StatStrip } from "@/components/trading/Stats";
 import { Button } from "@/components/ui/button";
+import { PrivateText, rupees } from "@/components/trading/Private";
 import { cn, timeAgo } from "@/lib/utils";
 
-const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const num = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("en-IN", { maximumFractionDigits: 2 }));
 const TH = "py-2 font-medium";
 const HEAD = "border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase";
@@ -96,9 +96,9 @@ export function TrendPage() {
       </p>
 
       <StatStrip>
-        <Stat label="Equity" value={b ? rupees(b.equity) : "—"} sub={b ? `notional ${rupees(b.capital)}` : ""} />
-        <Stat label="Realised" value={<Pnl value={b?.realised ?? 0} />} sub={b ? `charges ${rupees(b.charges)}` : ""} />
-        <Stat label="Open P&L" value={<Pnl value={b?.unrealised ?? 0} />} sub={b ? `${b.open.length} open · next stake ${rupees(b.stake)}` : ""} />
+        <Stat label="Equity" value={b ? rupees(b.equity) : "—"} sub={b ? <>notional {rupees(b.capital)}</> : ""} />
+        <Stat label="Realised" value={<Pnl value={b?.realised ?? 0} />} sub={b ? <>charges {rupees(b.charges)}</> : ""} />
+        <Stat label="Open P&L" value={<Pnl value={b?.unrealised ?? 0} />} sub={b ? <>{b.open.length} open · next stake {rupees(b.stake)}</> : ""} />
         <Stat label="Trades" value={b ? String(b.trades) : "—"} sub={b && b.trades ? `${Math.round((b.wins / b.trades) * 100)}% winners` : "none closed yet"} />
       </StatStrip>
 
@@ -156,7 +156,7 @@ export function TrendPage() {
                 <td className={s.action === "enter" ? "text-pnl-up" : "text-pnl-down"}>{s.action === "enter" ? "buy call" : "sell"}</td>
                 <td className="text-muted-foreground">{s.reason}</td>
                 <td className={SIGNAL_STATUS[s.status]}>
-                  {s.status}{s.status_reason && <span className="ml-1 text-xs text-muted-foreground">· {s.status_reason}</span>}
+                  {s.status}{s.status_reason && <span className="ml-1 text-xs text-muted-foreground">· <PrivateText text={s.status_reason} /></span>}
                 </td>
               </tr>
             ))}
@@ -199,7 +199,7 @@ export function TrendPage() {
               <span className="font-mono">{r.trade_date}</span>
               <span className={r.status === "failed" ? "text-destructive" : "text-muted-foreground"}>{r.status.replace("_", " ")}</span>
               <span>{r.signals} signals</span>
-              <span className="ml-auto text-muted-foreground">{r.error ?? r.notes.at(-1) ?? ""} · {timeAgo(r.started_at)}</span>
+              <span className="ml-auto text-muted-foreground"><PrivateText text={r.error ?? r.notes.at(-1)} /> · {timeAgo(r.started_at)}</span>
             </li>
           ))}
         </ul>

@@ -6,6 +6,7 @@ import { Page, SectionTitle } from "@/components/layout/Layout";
 import { Pnl, price, qtyLabel, setupLabel, Side, StatusBadge } from "@/components/trading/bits";
 import { Stat, StatStrip } from "@/components/trading/Stats";
 import { Button } from "@/components/ui/button";
+import { Private, PrivateText } from "@/components/trading/Private";
 import { cn } from "@/lib/utils";
 
 const GRADE: Record<string, string> = {
@@ -53,11 +54,11 @@ function Entry({ e }: { e: JournalEntry }) {
         {new Date(e.closed_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}
       </p>
 
-      <p className="mt-3 max-w-4xl text-sm leading-relaxed">{e.summary}</p>
+      <p className="mt-3 max-w-4xl text-sm leading-relaxed"><PrivateText text={e.summary} /></p>
 
       <div className="mt-3 flex max-w-4xl gap-2.5 border-l-2 border-orion-accent bg-orion-accent/5 px-3 py-2 text-sm">
         <Lightbulb className="mt-0.5 size-4 shrink-0 text-orion-accent" />
-        <span>{e.lesson}</span>
+        <span><PrivateText text={e.lesson} /></span>
       </div>
 
       <details className="group mt-3 max-w-4xl text-sm">
@@ -126,7 +127,7 @@ export function JournalPage() {
       </p>
 
       <StatStrip>
-        <Stat label="Closed trades" value={trades} sub={`${charges ? price(charges) : "0"} in charges`} />
+        <Stat label="Closed trades" value={trades} sub={<><Private>{charges ? price(charges) : "0"}</Private> in charges</>} />
         <Stat label="Win rate" value={trades ? `${Math.round((wins / trades) * 100)}%` : "—"} sub={`${wins} of ${trades}`} />
         <Stat label="Expectancy" value={<Pnl value={trades ? net / trades : null} />} sub="net per trade" />
         <Stat label="Net P&L" value={<Pnl value={net} />} sub="all closed paper trades" />

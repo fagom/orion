@@ -14,6 +14,8 @@ import {
   RadioTower,
   Inbox,
   LayoutDashboard,
+  Eye,
+  EyeOff,
   Layers,
   Moon,
   ListChecks,
@@ -37,6 +39,7 @@ import { NavLink } from "react-router-dom";
 import { useAccount, useAgentsStatus, useAuthAction, useAuthStatus, useConfig, useLtOrders, useSaveConfig } from "@/api/client";
 import { OrionMark } from "@/components/brand/Logo";
 import { AgentDot } from "@/components/trading/Presence";
+import { toggleAmountsHidden, useAmountsHidden } from "@/lib/privacy";
 import { cn, initials } from "@/lib/utils";
 
 const STORAGE_KEY = "orion.sidebar.collapsed";
@@ -92,6 +95,18 @@ function ThemeToggle({ className }: { className: string }) {
   return (
     <button type="button" onClick={flip} disabled={!doc} className={className} aria-label={label} title={label}>
       {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+    </button>
+  );
+}
+
+/** Blurs every money value for screen sharing; also ⌥H / Alt+H (see Layout). */
+export function AmountsToggle({ className, iconClass = "size-4" }: { className: string; iconClass?: string }) {
+  const hidden = useAmountsHidden();
+  const label = hidden ? "Show amounts (⌥H)" : "Hide amounts (⌥H)";
+  return (
+    <button type="button" onClick={toggleAmountsHidden} className={cn(className, hidden && "text-orion-accent")}
+            aria-label={label} title={label}>
+      {hidden ? <EyeOff className={iconClass} /> : <Eye className={iconClass} />}
     </button>
   );
 }
@@ -253,6 +268,7 @@ export function Sidebar({ onSearch, collapsed = false, onToggle }: {
           <button type="button" onClick={onSearch} className={iconBtn} aria-label="Search (⌘K)" title="Search (⌘K)">
             <Search className="size-4" />
           </button>
+          <AmountsToggle className={iconBtn} />
           <ThemeToggle className={iconBtn} />
         </div>
       ) : (
@@ -262,6 +278,7 @@ export function Sidebar({ onSearch, collapsed = false, onToggle }: {
           <button type="button" onClick={onSearch} className={iconBtn} aria-label="Search (⌘K)">
             <Search className="size-4" />
           </button>
+          <AmountsToggle className={iconBtn} />
           <ThemeToggle className={iconBtn} />
           {toggle}
         </div>

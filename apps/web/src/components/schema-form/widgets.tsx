@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
+import { isMoneyKey } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
 
 import { baseType, enumOf, isNullable, widgetOf } from "./schema-utils";
@@ -93,14 +94,14 @@ function TextField({
   );
 }
 
-function NumberField({ id, prop, value, onChange, disabled, invalid }: Props) {
+function NumberField({ id, name, prop, value, onChange, disabled, invalid }: Props) {
   const step = prop["x-orion-step"] ?? (baseType(prop) === "integer" ? 1 : "any");
   return (
     <div className="flex items-center gap-2">
       <Input
         id={id}
         type="number"
-        className="w-40 font-mono"
+        className={cn("w-40 font-mono", isMoneyKey(name) && "private")}
         value={value == null ? "" : String(value)}
         min={prop.minimum}
         max={prop.maximum}
@@ -119,7 +120,7 @@ function NumberField({ id, prop, value, onChange, disabled, invalid }: Props) {
   );
 }
 
-function SliderField({ id, prop, value, onChange, disabled }: Props) {
+function SliderField({ id, name, prop, value, onChange, disabled }: Props) {
   const min = prop.minimum ?? 0;
   const max = prop.maximum ?? 100;
   const step = prop["x-orion-step"] ?? (baseType(prop) === "integer" ? 1 : (max - min) / 100);
@@ -140,7 +141,7 @@ function SliderField({ id, prop, value, onChange, disabled }: Props) {
       <Input
         type="number"
         aria-label={`${prop["x-orion-label"]} value`}
-        className="w-24 font-mono"
+        className={cn("w-24 font-mono", isMoneyKey(name) && "private")}
         min={min}
         max={max}
         step={step}

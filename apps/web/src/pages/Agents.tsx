@@ -19,7 +19,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/select";
-import { cn, formatUsd, initials, timeAgo } from "@/lib/utils";
+import { dollars, PrivateText } from "@/components/trading/Private";
+import { cn, initials, timeAgo } from "@/lib/utils";
 
 import { AgentDot, Countdown, statusLabel } from "@/components/trading/Presence";
 
@@ -199,7 +200,7 @@ export function AgentDetailPage() {
                   · next {live.next.includes("T") ? <Countdown to={live.next} /> : live.next}
                 </span>
               )}
-              <span className="text-muted-foreground">· {live.runs_today} runs today · {formatUsd(live.cost_today)}</span>
+              <span className="text-muted-foreground">· {live.runs_today} runs today · {dollars(live.cost_today)}</span>
             </div>
           )}
         </div>
@@ -253,13 +254,13 @@ function AgentRunsTab({ agentKey }: { agentKey: string }) {
             </td>
             <td className="text-xs">
               {r.status === "failed" ? (
-                <span className="text-destructive">{r.error}</span>
+                <span className="text-destructive"><PrivateText text={r.error} /></span>
               ) : (
                 String((r.verdict as { action?: string } | null)?.action ?? r.status)
               )}
             </td>
             <td className="text-right font-mono text-xs">{r.latency_ms ?? "—"} ms</td>
-            <td className="text-right font-mono text-xs">{formatUsd(r.cost_usd)}</td>
+            <td className="text-right font-mono text-xs">{dollars(r.cost_usd)}</td>
           </tr>
         ))}
       </tbody>

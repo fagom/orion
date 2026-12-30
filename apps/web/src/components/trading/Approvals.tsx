@@ -5,8 +5,7 @@ import { Button } from "@/components/ui/button";
 import { timeAgo } from "@/lib/utils";
 
 import { price, Side } from "./bits";
-
-const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+import { PrivateText, rupees } from "./Private";
 
 /** A long-term order waiting for the board: what, how much, why, and approve / reject. */
 export function ApprovalCard({ o, thesis }: { o: LtOrder; thesis?: string | null }) {
@@ -30,8 +29,8 @@ export function ApprovalCard({ o, thesis }: { o: LtOrder; thesis?: string | null
           <span className="text-xs text-muted-foreground">target {o.target_weight_pct}% of the book</span>
         )}
       </div>
-      <p className="rounded-md bg-muted/50 px-3 py-2 text-sm">{o.reason}</p>
-      {thesis && <p className="line-clamp-3 text-xs text-muted-foreground">Thesis: {thesis}</p>}
+      <p className="rounded-md bg-muted/50 px-3 py-2 text-sm"><PrivateText text={o.reason} /></p>
+      {thesis && <p className="line-clamp-3 text-xs text-muted-foreground">Thesis: <PrivateText text={thesis} /></p>}
       <div className="flex items-center gap-2">
         <span className="text-xs text-muted-foreground">Fills on paper at the next market open once approved.</span>
         <Button size="sm" variant="ghost" className="ml-auto" disabled={decide.isPending}

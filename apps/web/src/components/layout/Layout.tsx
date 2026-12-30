@@ -15,7 +15,9 @@ import { HaltBanner } from "@/components/trading/AccountGuard";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { OrionMark } from "@/components/brand/Logo";
 
-import { Sidebar, useSidebarCollapsed } from "./Sidebar";
+import { toggleAmountsHidden } from "@/lib/privacy";
+
+import { AmountsToggle, Sidebar, useSidebarCollapsed } from "./Sidebar";
 
 /** Applies Settings > Appearance (theme + accent) at runtime. */
 function AppearanceSync() {
@@ -87,6 +89,11 @@ export function Layout() {
         setPaletteOpen((o) => !o);
       }
       if (e.key === "Escape") setMenuOpen(false);
+      // By key code: ⌥H types "˙" on a Mac.
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyH" && !(e.target as HTMLElement).closest("input, textarea")) {
+        e.preventDefault();
+        toggleAmountsHidden();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -108,6 +115,7 @@ export function Layout() {
           </button>
           <OrionMark className="size-6" />
           <span className="min-w-0 flex-1 truncate text-sm font-semibold">{firm.data?.data.name ?? "Orion"}</span>
+          <AmountsToggle iconClass="size-5" className="grid size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground" />
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}

@@ -5,9 +5,10 @@ import { Page, SectionTitle } from "@/components/layout/Layout";
 import { Pnl, price } from "@/components/trading/bits";
 import { Stat, StatStrip } from "@/components/trading/Stats";
 import { Button } from "@/components/ui/button";
+import { PrivateText, rupees } from "@/components/trading/Private";
+import { useAmountsHidden } from "@/lib/privacy";
 import { cn, timeAgo } from "@/lib/utils";
 
-const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const TH = "py-2 font-medium";
 const HEAD = "border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase";
 const ROW = "border-b border-border/60";
@@ -24,6 +25,7 @@ function Quiet({ children }: { children: React.ReactNode }) {
 }
 
 export function SwingPage() {
+  const hidden = useAmountsHidden();
   const book = useSwBook();
   const signals = useSwSignals();
   const runs = useSwRuns();
@@ -55,9 +57,9 @@ export function SwingPage() {
       </p>
 
       <StatStrip>
-        <Stat label="Equity" value={b ? rupees(b.equity) : "—"} sub={b ? `started with ${rupees(b.capital)}` : ""} />
-        <Stat label="Realised" value={<Pnl value={b?.realised ?? 0} />} sub={b ? `charges ${rupees(b.charges)}` : ""} />
-        <Stat label="Open P&L" value={<Pnl value={b?.unrealised ?? 0} />} sub={b ? `${b.open.length} open · cash ${rupees(b.cash)}` : ""} />
+        <Stat label="Equity" value={b ? rupees(b.equity) : "—"} sub={b ? <>started with {rupees(b.capital)}</> : ""} />
+        <Stat label="Realised" value={<Pnl value={b?.realised ?? 0} />} sub={b ? <>charges {rupees(b.charges)}</> : ""} />
+        <Stat label="Open P&L" value={<Pnl value={b?.unrealised ?? 0} />} sub={b ? <>{b.open.length} open · cash {rupees(b.cash)}</> : ""} />
         <Stat label="Trades" value={b ? String(b.trades) : "—"} sub={b && b.trades ? `${Math.round((b.wins / b.trades) * 100)}% winners` : "none closed yet"} />
       </StatStrip>
 
@@ -104,8 +106,8 @@ export function SwingPage() {
                   {s.iv_before && s.iv_after ? `${(s.iv_before * 100).toFixed(0)}% → ${(s.iv_after * 100).toFixed(0)}%` : "—"}
                 </td>
                 <td className="font-mono">{s.option_symbol} <span className="text-muted-foreground">@ {price(s.ref_price)}</span></td>
-                <td className={SIGNAL_STATUS[s.status]} title={s.status_reason ?? ""}>
-                  {s.status}{s.status_reason && <span className="ml-1 text-xs text-muted-foreground">· {s.status_reason}</span>}
+                <td className={SIGNAL_STATUS[s.status]} title={hidden ? undefined : s.status_reason ?? ""}>
+                  {s.status}{s.status_reason && <span className="ml-1 text-xs text-muted-foreground">· <PrivateText text={s.status_reason} /></span>}
                 </td>
               </tr>
             ))}
@@ -147,7 +149,7 @@ export function SwingPage() {
               <span className="font-mono">{r.trade_date}</span>
               <span className={r.status === "failed" ? "text-destructive" : "text-muted-foreground"}>{r.status.replace("_", " ")}</span>
               <span>{r.signals} signals · {r.stocks} stocks</span>
-              <span className="ml-auto text-muted-foreground">{r.error ?? r.notes.at(-1) ?? ""} · {timeAgo(r.started_at)}</span>
+              <span className="ml-auto text-muted-foreground"><PrivateText text={r.error ?? r.notes.at(-1)} /> · {timeAgo(r.started_at)}</span>
             </li>
           ))}
         </ul>

@@ -19,7 +19,7 @@ import { BarChart, lastNDays } from "@/components/charts/BarChart";
 import { EmptyState, Page, SectionTitle } from "@/components/layout/Layout";
 import { DecisionTable, Pnl } from "@/components/trading/bits";
 import { AgentBoard, DeskStrip, EventFeed, PipelineStage, useFreshIds } from "@/components/live/Live";
-import { formatInr, formatUsd } from "@/lib/utils";
+import { dollars, Private, rupees } from "@/components/trading/Private";
 
 import { LiveBadge } from "./Live";
 
@@ -105,11 +105,11 @@ export function Dashboard() {
 
       <div className="mb-10 grid grid-cols-2 divide-x divide-border border-y border-border xl:grid-cols-5">
         <KpiTile
-          value={account.data?.balance != null ? formatInr(account.data.balance) : "—"}
+          value={account.data?.balance != null ? rupees(account.data.balance) : "—"}
           label="Account balance"
           sub={
             account.data?.snapshot?.broker_day_pnl != null ? (
-              <>today <Pnl value={account.data.snapshot.broker_day_pnl} /> · available {formatInr(account.data.snapshot.available_cash ?? 0)}</>
+              <>today <Pnl value={account.data.snapshot.broker_day_pnl} /> · available {rupees(account.data.snapshot.available_cash ?? 0)}</>
             ) : account.data?.snapshot?.broker_error ? "broker unreachable" : "waiting for the first reading"
           }
           icon={Landmark}
@@ -127,9 +127,9 @@ export function Dashboard() {
           icon={Wallet}
         />
         <KpiTile
-          value={formatUsd(s?.month_llm_usd ?? 0)}
+          value={dollars(s?.month_llm_usd ?? 0)}
           label="Month LLM spend"
-          sub={s ? `of ${formatUsd(s.llm_budget_usd)} budget` : "…"}
+          sub={s ? <>of {dollars(s.llm_budget_usd)} budget</> : "…"}
           icon={CircleDollarSign}
         />
         <KpiTile value={String(approvals.data?.length ?? 0)} label="Pending approvals"
@@ -153,7 +153,7 @@ export function Dashboard() {
           subtitle="Last 14 days · ₹"
           signed
           data={pnlData}
-          format={(n) => n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+          format={(n) => <Private>{n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</Private>}
           series={[
             { key: "up", label: "Gain", color: "var(--chart-pnl-up)" },
             { key: "down", label: "Loss", color: "var(--chart-pnl-down)" },
@@ -170,7 +170,7 @@ export function Dashboard() {
           title="LLM spend"
           subtitle="Last 14 days · $"
           data={costData}
-          format={(n) => formatUsd(n)}
+          format={(n) => dollars(n)}
           series={[{ key: "cost", label: "Spend", color: "var(--chart-filled)" }]}
         />
       </div>

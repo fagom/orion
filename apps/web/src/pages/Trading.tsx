@@ -569,7 +569,25 @@ export function CostsPage() {
       </table></div>
       <SectionTitle>By model this month</SectionTitle>
       {c?.by_agent.length ? (
-        <div className="table-scroll"><table className="w-full text-sm">
+        <>
+        <ul className="divide-y divide-border border-y border-border md:hidden">
+          {c.by_agent.map((a) => (
+            <li key={`${a.agent_key}-${a.model}`} className="flex items-start gap-3 py-2.5">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm">{agents.data?.find((x) => x.key === a.agent_key)?.data.name ?? a.agent_key}</span>
+                <span className="block truncate font-mono text-xs text-muted-foreground">{a.model}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {a.input_tokens.toLocaleString()} tokens in, {a.output_tokens.toLocaleString()} out
+                </span>
+              </span>
+              <span className="shrink-0 text-right">
+                <span className="block font-mono text-sm">{dollars(a.cost_usd)}</span>
+                <span className="block text-xs text-muted-foreground">{a.runs} runs{a.failed > 0 && `, ${a.failed} failed`}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="table-scroll hidden md:block"><table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-left font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
               <th className="py-2 font-medium">Agent</th>
@@ -593,6 +611,7 @@ export function CostsPage() {
             ))}
           </tbody>
         </table></div>
+        </>
       ) : (
         <EmptyState title="No LLM spend this month" body="Agent runs appear here with their tokens and cost." />
       )}

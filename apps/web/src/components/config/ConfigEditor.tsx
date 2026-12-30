@@ -85,7 +85,7 @@ export function ConfigEditor({ doc, schema, extraTabs = [] }: Props) {
   return (
     <div className="flex flex-col">
       <Tabs defaultValue="settings">
-        <TabsList variant="line" className="mb-6">
+        <TabsList variant="line" className="mb-6 w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] md:w-fit md:overflow-visible">
           <TabsTrigger value="settings">Settings</TabsTrigger>
           {extraTabs.map((t) => (
             <TabsTrigger key={t.value} value={t.value}>

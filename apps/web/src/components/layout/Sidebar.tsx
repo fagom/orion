@@ -41,7 +41,7 @@ export function useSidebarCollapsed() {
 }
 
 /** One-click light/dark switch; saves Settings > Appearance so it sticks everywhere. */
-function ThemeToggle({ className }: { className: string }) {
+export function ThemeToggle({ className, iconClass = "size-4" }: { className: string; iconClass?: string }) {
   const appearance = useConfig<{ theme: string }>("appearance");
   const save = useSaveConfig("appearance", "default");
   const doc = appearance.data;
@@ -59,7 +59,7 @@ function ThemeToggle({ className }: { className: string }) {
   };
   return (
     <button type="button" onClick={flip} disabled={!doc} className={className} aria-label={label} title={label}>
-      {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+      {dark ? <Sun className={iconClass} /> : <Moon className={iconClass} />}
     </button>
   );
 }
@@ -158,7 +158,7 @@ export function SectionTabs() {
   );
 }
 
-/** Phones have no sidebar, so the theme switch and sign-out sit at the end of the Settings pages. */
+/** Phones have no sidebar, so sign-out sits at the end of the Settings pages. */
 export function PhoneAccountBar() {
   const auth = useAuthStatus();
   const logout = useAuthAction<undefined>("/auth/logout");
@@ -167,7 +167,6 @@ export function PhoneAccountBar() {
   return (
     <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-4 md:hidden">
       <span className="min-w-0 flex-1 truncate text-sm">{auth.data?.user?.username ?? "Board"}</span>
-      <ThemeToggle className={btn} />
       {auth.data?.enabled && (
         <button type="button" className={btn} onClick={() => logout.mutate(undefined)}><LogOut className="size-4" /> Sign out</button>
       )}

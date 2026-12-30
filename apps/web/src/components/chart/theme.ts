@@ -3,8 +3,9 @@ import type { CandleType, DeepPartial, Styles } from "klinecharts";
 export const UP = "#22ab94";
 export const DOWN = "#f23645";
 
-/** Chart styles for the app's light or dark theme. The canvas is transparent so the page background shows. */
-export function chartStyles(dark: boolean, type: CandleType): DeepPartial<Styles> {
+/** Chart styles for the app's light or dark theme. The canvas is transparent so the page background shows.
+ *  On phones the readouts would cover the candles, so they only show with the crosshair (press and hold). */
+export function chartStyles(dark: boolean, type: CandleType, phone = false): DeepPartial<Styles> {
   const text = dark ? "#9ca3af" : "#6b7280";
   const grid = dark ? "rgba(148,163,184,0.08)" : "rgba(15,23,42,0.06)";
   const axis = dark ? "rgba(148,163,184,0.18)" : "rgba(15,23,42,0.12)";
@@ -47,12 +48,13 @@ export function chartStyles(dark: boolean, type: CandleType): DeepPartial<Styles
         },
       },
       tooltip: {
+        showRule: phone ? "follow_cross" : "always",
         title: { color: tooltipText },
         legend: { color: tooltipText },
       },
     },
     indicator: {
-      tooltip: { title: { color: tooltipText }, legend: { color: tooltipText } },
+      tooltip: { showRule: phone ? "follow_cross" : "always", title: { color: tooltipText }, legend: { color: tooltipText } },
       lines: [
         { color: "#f59e0b" },
         { color: "#3b82f6" },
@@ -65,12 +67,12 @@ export function chartStyles(dark: boolean, type: CandleType): DeepPartial<Styles
     xAxis: {
       axisLine: { color: axis },
       tickLine: { color: axis },
-      tickText: { color: text },
+      tickText: { color: text, size: phone ? 10 : 12 },
     },
     yAxis: {
       axisLine: { color: axis },
       tickLine: { color: axis },
-      tickText: { color: text },
+      tickText: { color: text, size: phone ? 10 : 12 },
     },
     separator: { color: axis },
     crosshair: {

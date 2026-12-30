@@ -18,7 +18,7 @@ import { OrionMark } from "@/components/brand/Logo";
 import { toggleAmountsHidden } from "@/lib/privacy";
 
 import { NAV } from "./nav";
-import { AmountsToggle, BottomNav, PhoneAccountBar, SectionTabs, Sidebar, useSidebarCollapsed } from "./Sidebar";
+import { AmountsToggle, BottomNav, PhoneAccountBar, SectionTabs, Sidebar, ThemeToggle, useSidebarCollapsed } from "./Sidebar";
 
 /** Applies Settings > Appearance (theme + accent) at runtime. */
 function AppearanceSync() {
@@ -113,6 +113,7 @@ export function Layout() {
         <header className="flex h-[calc(3rem+env(safe-area-inset-top))] shrink-0 items-center gap-2 border-b border-border bg-sidebar pt-[env(safe-area-inset-top)] pr-2 pl-4 md:hidden">
           <OrionMark className="size-6" />
           <span className="min-w-0 flex-1 truncate text-sm font-semibold">{firm.data?.data.name ?? "Orion"}</span>
+          <ThemeToggle iconClass="size-5" className="grid size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground" />
           <AmountsToggle iconClass="size-5" className="grid size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground" />
           <button
             type="button"

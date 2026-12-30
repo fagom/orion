@@ -18,26 +18,34 @@ function buildTree(agents: ConfigDoc<AgentData>[]): Node[] {
   return roots;
 }
 
-function OrgNode({ node }: { node: Node }) {
-  const a = node.doc.data;
+/** Agents without reports first, so the taller cells (an agent with their own team) end the grid. */
+const leavesFirst = (nodes: Node[]) => [...nodes].sort((a, b) => Math.min(a.children.length, 1) - Math.min(b.children.length, 1));
+
+function AgentCard({ doc }: { doc: ConfigDoc<AgentData> }) {
+  const a = doc.data;
   return (
-    <li className="flex flex-col items-center">
-      <Link
-        to={`/agents/${node.doc.key}`}
-        className="flex w-52 flex-col items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-3 text-center hover:border-orion-accent"
-      >
-        <AgentAvatar name={a.name} />
-        <span className="text-sm font-medium">{a.name}</span>
-        <span className="text-xs text-muted-foreground">{a.title}</span>
-        <span className="font-mono text-[10px] text-muted-foreground">{a.model}</span>
-      </Link>
+    <Link
+      to={`/agents/${doc.key}`}
+      className="flex w-full min-w-0 flex-col items-center gap-0.5 rounded-lg border border-border bg-card px-2 py-2 text-center hover:border-orion-accent md:gap-1 md:py-2"
+    >
+      <span className="hidden md:block"><AgentAvatar name={a.name} /></span>
+      <span className="text-[13px] leading-tight font-medium md:text-sm">{a.name}</span>
+      <span className="text-[11px] leading-tight text-muted-foreground md:text-xs">{a.title}</span>
+      <span className="hidden max-w-full truncate font-mono text-[10px] text-muted-foreground md:block">{a.model}</span>
+    </Link>
+  );
+}
+
+/** One agent with everyone below them stacked underneath, joined by a line. */
+function Branch({ node }: { node: Node }) {
+  return (
+    <li className="flex min-w-0 flex-col items-center">
+      <AgentCard doc={node.doc} />
       {node.children.length > 0 && (
         <>
-          <span className="h-5 w-px bg-border" />
-          <ul className="relative flex gap-4 border-t border-border pt-5">
-            {node.children.map((c) => (
-              <OrgNode key={c.doc.key} node={c} />
-            ))}
+          <span className="h-2 w-px bg-border" />
+          <ul className="w-full space-y-2">
+            {node.children.map((c) => <Branch key={c.doc.key} node={c} />)}
           </ul>
         </>
       )}
@@ -45,28 +53,18 @@ function OrgNode({ node }: { node: Node }) {
   );
 }
 
-/** Phones: the same tree as an indented list. */
-function OrgListItem({ node, depth }: { node: Node; depth: number }) {
-  const a = node.doc.data;
+/** The top of the firm, with direct reports in a grid that wraps to the width of the screen. */
+function Team({ node }: { node: Node }) {
   return (
-    <li>
-      <Link
-        to={`/agents/${node.doc.key}`}
-        className="flex items-center gap-3 rounded-md border border-border bg-card px-3 py-2"
-        style={{ marginLeft: depth * 16 }}
-      >
-        <AgentAvatar name={a.name} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{a.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{a.title}</span>
-        </span>
-      </Link>
+    <li className="flex flex-col items-center">
+      <div className="w-44 md:w-52"><AgentCard doc={node.doc} /></div>
       {node.children.length > 0 && (
-        <ul className="mt-1 space-y-1 border-l border-border" style={{ marginLeft: depth * 16 + 14 }}>
-          {node.children.map((c) => (
-            <OrgListItem key={c.doc.key} node={c} depth={1} />
-          ))}
-        </ul>
+        <>
+          <span className="h-3 w-px bg-border md:h-4" />
+          <ul className="grid w-full grid-cols-2 items-start gap-2 rounded-lg border border-border p-2 md:grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] md:p-3">
+            {leavesFirst(node.children).map((c) => <Branch key={c.doc.key} node={c} />)}
+          </ul>
+        </>
       )}
     </li>
   );
@@ -77,22 +75,13 @@ export function OrgPage() {
   const roots = buildTree(agents.data ?? []);
   return (
     <Page title="Org">
-      <p className="mb-6 text-sm text-muted-foreground">
+      <p className="mb-4 text-sm text-muted-foreground md:mb-6">
         Reporting lines come from each agent's <span className="font-mono">reports_to</span> setting. Change them on the
         agent's page.
       </p>
-      <ul className="space-y-1 md:hidden">
-        {roots.map((r) => (
-          <OrgListItem key={r.doc.key} node={r} depth={0} />
-        ))}
+      <ul className="space-y-6">
+        {roots.map((r) => <Team key={r.doc.key} node={r} />)}
       </ul>
-      <div className="hidden overflow-x-auto pb-6 md:block">
-        <ul className="mx-auto flex w-max gap-8">
-          {roots.map((r) => (
-            <OrgNode key={r.doc.key} node={r} />
-          ))}
-        </ul>
-      </div>
     </Page>
   );
 }

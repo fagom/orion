@@ -22,30 +22,39 @@ const span = (t: DayTrade) =>
 
 const ROW = 44;
 
-/** Laptops and up: the day as lanes, one per desk, with a line at the current time. */
+/** The day as lanes, one per desk, with a line at the current time. Below `lg` each desk's name sits above its lane. */
 export function DayLanes({ lanes, now }: { lanes: Lane[]; now: number }) {
   const [from, to] = dayRange(lanes, now);
   const x = (min: number) => ((Math.min(to, Math.max(from, min)) - from) / (to - from)) * 100;
-  const step = to - from > 600 ? 120 : 60;
-  const ticks: number[] = [];
-  for (let t = Math.ceil(from / step) * step; t < to; t += step) ticks.push(t);
+  const ticksEvery = (step: number) => {
+    const out: number[] = [];
+    for (let t = Math.ceil(from / step) * step; t < to; t += step) out.push(t);
+    return out;
+  };
+  const long = to - from > 600;
+  const scales = [
+    { ticks: ticksEvery(long ? 180 : 120), cls: "lg:hidden" },
+    { ticks: ticksEvery(long ? 120 : 60), cls: "hidden lg:inline" },
+  ];
   return (
-    <section aria-label="Trades today" className="grid grid-cols-[8.5rem_minmax(0,1fr)]">
-      <div />
+    <section aria-label="Trades today" className="grid grid-cols-1 lg:grid-cols-[8.5rem_minmax(0,1fr)]">
+      <div className="hidden lg:block" />
       <div className="relative h-7 font-mono text-xs text-muted-foreground" aria-hidden>
-        {ticks.map((t) => (
-          <span key={t} className={cn("absolute top-0", t !== from && "-translate-x-1/2")} style={{ left: `${x(t)}%` }}>{hhmm(t)}</span>
-        ))}
+        {scales.map(({ ticks, cls }) =>
+          ticks.map((t) => (
+            <span key={cls + t} className={cn("absolute top-0", t !== from && "-translate-x-1/2", cls)} style={{ left: `${x(t)}%` }}>{hhmm(t)}</span>
+          )),
+        )}
       </div>
       {lanes.map((l) => (
         <div key={l.key} className="contents">
-          <div className="flex min-w-0 flex-col justify-center border-t border-border py-2 pr-3">
+          <div className="flex min-w-0 items-baseline justify-between gap-3 border-t border-border pt-2 pb-1 lg:flex-col lg:items-start lg:justify-center lg:gap-0 lg:py-2 lg:pr-3">
             <span className="text-sm leading-tight font-medium">{l.name}</span>
             <span className="text-xs text-muted-foreground">
               {l.open == null || l.close == null ? "Market closed" : l.close - l.open >= 1440 ? "All day" : `${hhmm(l.open)} to ${hhmm(l.close)}`}
             </span>
           </div>
-          <div className="relative border-t border-border" style={{ minHeight: Math.max(1, l.rows.length) * ROW + 14 }}>
+          <div className="relative lg:border-t lg:border-border" style={{ minHeight: Math.max(1, l.rows.length) * ROW + 14 }}>
             {l.open != null && l.close != null && (
               <div className="absolute inset-y-0 bg-muted/40" style={{ left: `${x(l.open)}%`, width: `${x(l.close) - x(l.open)}%` }} />
             )}
@@ -55,7 +64,7 @@ export function DayLanes({ lanes, now }: { lanes: Lane[]; now: number }) {
                       className={cn("@container absolute z-10 flex h-8 min-w-2.5 items-center overflow-hidden rounded-md text-xs font-medium whitespace-nowrap text-zinc-950 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground",
                         TRADE[t.kind].bar)}
                       style={{ left: `${x(t.start)}%`, width: `${x(t.end) - x(t.start)}%`, top: i * ROW + 8 }}>
-                  <span className="truncate px-1.5">
+                  <span className="hidden truncate px-1.5 @min-[2.75rem]:inline">
                     {t.label.split(" ")[0]}<span className="hidden @min-[5.5rem]:inline"> {t.label.split(" ")[1]}</span>
                   </span>
                 </Link>
@@ -72,7 +81,7 @@ export function DayLanes({ lanes, now }: { lanes: Lane[]; now: number }) {
           </div>
         </div>
       ))}
-      <div />
+      <div className="hidden lg:block" />
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-muted-foreground">
         {Object.values(TRADE).map((t) => (
           <span key={t.label} className="inline-flex items-center gap-2"><span className={cn("size-2.5 rounded-sm", t.bar)} />{t.label}</span>
@@ -86,7 +95,7 @@ export function DayLanes({ lanes, now }: { lanes: Lane[]; now: number }) {
   );
 }
 
-/** Phones and tablets: the same day read top to bottom, newest first. */
+/** Phones and tablets: the details behind the lanes, read top to bottom, newest first. */
 export function DayAgenda({ lanes, now }: { lanes: Lane[]; now: number }) {
   const deskName = new Map(lanes.map((l) => [l.key, l.name]));
   const items = [
@@ -97,7 +106,7 @@ export function DayAgenda({ lanes, now }: { lanes: Lane[]; now: number }) {
     return <p className="border-y border-border py-5 text-sm text-muted-foreground">Nothing yet today. Trades and ideas appear here as the desks scan.</p>;
   }
   return (
-    <ol aria-label="Trades today" className="divide-y divide-border border-y border-border">
+    <ol aria-label="Trades and ideas today, newest first" className="divide-y divide-border border-y border-border">
       {items.map(({ id, trade: t, idea: d }) => (
         <li key={id}>
           <Link to={t ? tradeHref(t) : `/decisions/${d!.id}`} className="flex min-h-14 items-stretch gap-3 py-2.5 active:bg-accent/40">

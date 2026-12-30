@@ -100,7 +100,7 @@ export function TodayPage() {
         </StatStrip>
       </div>
 
-      <div className="mt-8 hidden lg:block"><DayLanes lanes={lanes} now={nowMin} /></div>
+      <div className="mt-6 lg:mt-8"><DayLanes lanes={lanes} now={nowMin} /></div>
 
       <div className="mt-8 grid grid-cols-1 gap-8 lg:mt-10 xl:grid-cols-3">
         <section>

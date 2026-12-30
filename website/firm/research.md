@@ -29,3 +29,22 @@ t-statistic for both halves.
 A variant that is positive in the training half but not the test half is noise. Keep only variants that are
 positive in **both**.
 :::
+
+## The Strategy Researcher
+
+The Strategy Researcher runs every Saturday at 09:00 (Settings → Strategy research), or from **Team → Research →
+Study now**. For each options desk it reads a replay of the earlier recorded sessions, the live paper trades and the
+journal's lessons, and proposes up to three changes to entry filters or exits. It cannot touch capital, lots, loss
+limits or what is traded.
+
+Each proposal is replayed against the desk as it is today and must:
+
+- have at least 30 trades to judge it on;
+- do better in the earlier 60% of sessions, and again in the later 40%;
+- make money after charges in the later sessions;
+- not deepen the worst losing run by more than a quarter;
+- beat the current desk by more than luck would usually explain (t ≥ 1.65 on the per-session difference).
+
+Proposals that pass wait in the Inbox. Approving one saves a new version of the desk, which its version history can
+undo; nothing is ever applied on its own. Replays buy the at-the-money strike and run no agent reviews, so they
+compare the rules, not the exact live result. The samples are small: treat a pass as evidence, not proof.

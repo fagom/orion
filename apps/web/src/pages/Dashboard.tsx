@@ -11,6 +11,7 @@ import {
   useDesksStatus,
   useLive,
   useLtOrders,
+  usePendingProposals,
   useRunner,
 } from "@/api/client";
 import { DailyCharts } from "@/components/charts/DailyCharts";
@@ -49,7 +50,9 @@ export function Dashboard() {
   const statuses = useAgentsStatus();
   const status = useFirmStatus();
   const account = useAccount();
-  const approvals = useLtOrders("pending_approval");
+  const orders = useLtOrders("pending_approval");
+  const proposals = usePendingProposals();
+  const waiting = (orders.data?.length ?? 0) + (proposals.data?.length ?? 0);
   const runner = useRunner();
   const desks = useDesksStatus();
   const live = useLive(0);
@@ -104,8 +107,8 @@ export function Dashboard() {
           sub={s ? <>of {dollars(s.llm_budget_usd)} budget</> : "…"}
           icon={CircleDollarSign}
         />
-        <KpiTile value={String(approvals.data?.length ?? 0)} label="Pending approvals"
-                 sub={approvals.data?.length ? <Link to="/inbox" className="hover:underline">Review in the Inbox</Link> : "Nothing waiting"}
+        <KpiTile value={String(waiting)} label="Pending approvals"
+                 sub={waiting ? <Link to="/inbox" className="hover:underline">Review in the Inbox</Link> : "Nothing waiting"}
                  icon={ShieldCheck} />
       </div>
 

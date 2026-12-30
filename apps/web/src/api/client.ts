@@ -572,7 +572,7 @@ export type DeskStatus = {
   page?: string;
 };
 
-export type AgentStatusValue = "working" | "on_duty" | "scheduled" | "off_duty" | "unassigned" | "not_scheduled" | "disabled";
+export type AgentStatusValue = "working" | "on_duty" | "scheduled" | "off_duty" | "unassigned" | "disabled";
 
 export type AgentStatus = {
   key: string;
@@ -735,6 +735,62 @@ export function useDecideOrder() {
       request<{ status: string }>(`/longterm/orders/${v.id}/${v.approve ? "approve" : "reject"}`, { method: "POST" }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["lt"] });
+      void qc.invalidateQueries({ queryKey: ["activity"] });
+    },
+  });
+}
+
+// --------------------------------------------------------- strategy research ---
+
+export type ReplayPart = { sessions: number; trades: number; net: number; per_trade: number; win_rate: number; max_drawdown: number };
+type ReplaySide = { early: ReplayPart; late: ReplayPart; all: ReplayPart };
+
+export type Proposal = {
+  id: string; run_id: string; created_at: string; desk_key: string; title: string; rationale: string;
+  changes: Record<string, number | boolean | null>;
+  /** Empty when the proposal could not be tested. */
+  test: {
+    from?: string | null; to?: string | null; split?: string | null; current?: ReplaySide; changed?: ReplaySide;
+    t_stat?: number; enough_trades?: boolean; passed?: boolean; checks?: { label: string; ok: boolean }[];
+  };
+  status: "invalid" | "not_enough_trades" | "failed_test" | "pending_approval" | "approved" | "rejected" | "expired";
+  status_reason: string | null;
+};
+
+export type ResearchRun = {
+  id: string; started_at: string; finished_at: string | null; trigger: "schedule" | "manual";
+  status: "running" | "succeeded" | "skipped" | "failed"; summary: string | null;
+  evidence: Record<string, { sessions: number; left_out: string[]; early: ReplayPart }>;
+  proposals: Proposal[];
+};
+
+export function useResearch() {
+  return useQuery({
+    queryKey: ["research"], queryFn: () => request<{ runs: ResearchRun[]; next: string; running: boolean }>("/research"),
+    refetchInterval: 10_000,
+  });
+}
+
+export function usePendingProposals() {
+  return useQuery({ queryKey: ["research", "pending"], queryFn: () => request<Proposal[]>("/research/pending"), refetchInterval: 30_000 });
+}
+
+export function useRunResearch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => request<{ started: boolean }>("/research/run", { method: "POST" }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["research"] }),
+  });
+}
+
+export function useDecideProposal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; approve: boolean }) =>
+      request<{ status: string }>(`/research/proposals/${v.id}/${v.approve ? "approve" : "reject"}`, { method: "POST" }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["research"] });
+      void qc.invalidateQueries({ queryKey: ["config"] });
       void qc.invalidateQueries({ queryKey: ["activity"] });
     },
   });

@@ -11,7 +11,7 @@
 | **Journal** | Writes a post-mortem for every closed trade after each session |
 | **Equity Research** | Writes theses for the long-term shortlist |
 | **Portfolio Manager** | Proposes long-term buys and sells within the limits |
-| **Strategy Researcher** | Not scheduled; reserved for research runs |
+| **Strategy Researcher** | Every Saturday, studies how each options desk traded and proposes small changes; those that pass a replay test wait for your approval |
 
 ## Authority and budgets
 

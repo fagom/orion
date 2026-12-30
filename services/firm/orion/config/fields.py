@@ -10,9 +10,7 @@ with no per-field frontend code:
 * `x-orion-section`: groups fields into form sections, like Paperclip's agent
   config form (Execution / Adapter / Permissions / Run Policy).
 * `x-orion-risk`: which direction of change raises risk ("increase",
-  "decrease", "enable"). The self-tuning loop may apply a change on its own
-  only when it moves *against* this direction; risk-raising changes always
-  go to the board for approval.
+  "decrease", "enable").
 """
 
 from __future__ import annotations

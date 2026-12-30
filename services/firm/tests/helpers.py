@@ -6,7 +6,8 @@ from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from orion.config.defaults import default_agents, default_contracts, equity_desk_template
+from orion.config.defaults import (default_agents, default_contracts, equity_analyst_template,
+                                   equity_desk_template)
 from orion.config.schema import (
     SETUP_KINDS,
     DeskConfig,
@@ -58,7 +59,7 @@ def snapshot(*, desk: DeskConfig | None = None, scoring: dict | None = None, ris
              firm: dict | None = None, agents: dict | None = None, setups: dict | None = None,
              paper: dict | None = None) -> Snapshot:
     desks = {"test-desk": desk or equity_desk_template()}
-    agent_cfgs = default_agents()
+    agent_cfgs = {**default_agents(), "largecap-analyst": equity_analyst_template()}
     for k, overrides in (agents or {}).items():
         agent_cfgs[k] = agent_cfgs[k].model_copy(update=overrides)
     setup_cfgs = {k: get_kind(kind).model() for k, kind in SETUP_KINDS.items()}

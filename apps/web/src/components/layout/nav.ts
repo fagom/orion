@@ -48,6 +48,7 @@ export const NAV: NavGroup[] = [
     tabs: [
       { to: "/agents", label: "Agents" },
       { to: "/org", label: "Org" },
+      { to: "/research", label: "Research" },
       { to: "/costs", label: "Costs" },
     ],
   },

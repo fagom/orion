@@ -143,9 +143,6 @@ class PaperBrokerConfig(ConfigModel):
         3, label="Slippage", help="Added against you on every market fill.", section="Fills", unit="bps", ge=0,
         le=100, step=0.5,
     )
-    fill_mode: Literal["next_quote_ltp", "bar_close"] = param(
-        "next_quote_ltp", label="Fill price", section="Fills", widget="select",
-    )
     square_off_time: str = param(
         "15:15", label="Intraday auto square-off", help="All MIS positions are closed at this time.",
         section="Intraday", widget="time",
@@ -302,7 +299,6 @@ class AgentConfig(ConfigModel):
     wake_sources: list[WakeSource] = param(
         default_factory=lambda: ["candidate"], label="Wakes on", section="Run policy", widget="multiselect",
     )
-    max_concurrent_runs: int = param(2, label="Max concurrent runs", section="Run policy", ge=1, le=16)
     llm_budget_monthly_usd: float = param(
         10, label="Monthly LLM budget", section="Budget", unit="$", ge=0, le=5_000, step=1, risk="increase",
     )
@@ -662,23 +658,25 @@ class SwingConfig(ConfigModel):
                                    ge=0, le=10, step=0.05)
 
 
-# ---------------------------------------------------------------- tuning ----
+# -------------------------------------------------------------- research ----
 
 
-class TuningConfig(ConfigModel):
-    autonomy: Literal["off", "propose_only", "bounded_auto"] = param(
-        "bounded_auto", label="Self-tuning autonomy", section="Autonomy", widget="select",
-        help="bounded_auto applies validated changes that stay in bounds and do not raise risk; everything "
-        "else waits for approval.",
+class ResearchConfig(ConfigModel):
+    """When the Strategy Researcher studies the desks and how it tests its proposals. Every proposal that passes
+    waits for approval; there is no setting that applies one automatically."""
+
+    day: Literal["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] = param(
+        "Sat", label="Study day", section="Schedule", widget="select",
     )
-    lookback_sessions: int = param(60, label="Validation lookback", section="Validation", unit="sessions", ge=10,
-                                   le=500)
-    min_trades: int = param(30, label="Minimum trades for a verdict", section="Validation", ge=5, le=1000)
-    shadow_sessions: int = param(5, label="Shadow run before promotion", section="Promotion", unit="sessions",
-                                 ge=0, le=60)
-    rollback_expectancy_floor_r: float = param(
-        -0.1, label="Rollback if expectancy falls below", section="Promotion", unit="R", ge=-2, le=1, step=0.05,
-    )
+    time: str = param("09:00", label="Study time (IST)", help="Runs in the background at low priority.",
+                      section="Schedule", widget="time")
+    lookback_sessions: int = param(60, label="Sessions to test on", help="Recorded sessions replayed for each "
+                                   "proposal. The later 40% are a second check.", section="Testing", unit="sessions",
+                                   ge=20, le=250)
+    min_trades: int = param(30, label="Minimum trades for a verdict", help="With fewer trades than this, a proposal "
+                            "is recorded but not offered for approval.", section="Testing", ge=20, le=1000)
+    max_proposals: int = param(3, label="Most proposals per study", help="More tries mean more chances that one "
+                               "looks good by luck.", section="Testing", ge=1, le=6)
 
 
 # ---------------------------------------------------------------- routines --
@@ -701,7 +699,6 @@ class RoutinesConfig(ConfigModel):
                                   widget="time")
     evening_journal_time: str = param("23:45", label="Journal after MCX close", section="End of day",
                                       widget="time")
-    research_cron: str = param("0 9 * * 6", label="Strategy research", section="Research", widget="cron")
 
 
 # ---------------------------------------------------------------- alerts -----
@@ -833,30 +830,12 @@ class RecorderConfig(ConfigModel):
     )
 
 
-# ---------------------------------------------------------------- providers --
-
-
-class ProvidersConfig(ConfigModel):
-    cheap_model: str = param("claude-haiku-5-5", label="Cheap tier model", section="Defaults")
-    senior_model: str = param("claude-sonnet-5-5", label="Senior tier model", section="Defaults")
-    anthropic_enabled: bool = param(True, label="Anthropic", section="Providers", widget="toggle")
-    openai_enabled: bool = param(False, label="OpenAI", section="Providers", widget="toggle")
-
-
 # ---------------------------------------------------------------- appearance -
 
 
 class AppearanceConfig(ConfigModel):
     theme: Literal["dark", "light", "system"] = param("dark", label="Theme", section="Theme", widget="select")
     accent: str = param("#34d399", label="Accent colour", section="Theme", widget="color")
-    sidebar_sections: list[str] = param(
-        default_factory=lambda: ["trading", "agents", "firm"], label="Sidebar sections (in order)",
-        section="Layout", widget="multiselect",
-    )
-    dashboard_widgets: list[str] = param(
-        default_factory=lambda: ["live_agents", "kpis", "charts", "activity"],
-        label="Dashboard widgets (in order)", section="Layout", widget="multiselect",
-    )
 
 
 # ---------------------------------------------------------------- contracts --
@@ -1070,13 +1049,13 @@ KINDS: dict[str, Kind] = {
         Kind("swing", SwingConfig, "Post-results desk",
              "Paper swing trades in stock options after quarterly results, from NSE's daily bhavcopy.", True,
              "trading"),
-        Kind("tuning", TuningConfig, "Self-tuning", "How far the firm may change its own config.", True, "system"),
-        Kind("routines", RoutinesConfig, "Routines", "Schedules for scanners, journals and research.", True,
+        Kind("research", ResearchConfig, "Strategy research",
+             "When the Strategy Researcher studies the desks, and how its proposals are tested.", True, "system"),
+        Kind("routines", RoutinesConfig, "Routines", "Schedules for scanners and journals.", True,
              "system"),
         Kind("recorder", RecorderConfig, "Data recorder",
              "Records option and futures candles and option-chain snapshots before contracts expire.", True,
              "system"),
-        Kind("providers", ProvidersConfig, "Providers", "LLM providers and default models.", True, "system"),
         Kind("appearance", AppearanceConfig, "Appearance", "Theme and layout of this dashboard.", True, "system"),
         Kind("agent", AgentConfig, "Agents", "Every employee of the firm.", False, "agents"),
         Kind("desk", DeskConfig, "Desks", "Trading desks, their universe and setups.", False, "trading"),

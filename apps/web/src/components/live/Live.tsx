@@ -170,6 +170,9 @@ const RESULT: Record<Journey["result"], { tone: Tone; icon: React.ComponentType<
 
 const pct = (i: number) => ((i + 0.5) / STATIONS.length) * 100;
 const STEP_MS = 420;
+/** Phones: the decision's name sits above its track, so the stations get the full width. */
+const laneCols = (compact: boolean) =>
+  compact ? "grid-cols-1 md:grid-cols-[7rem_minmax(0,1fr)]" : "grid-cols-1 md:grid-cols-[11rem_minmax(0,1fr)]";
 
 /** Each decision as a lane through the stations; new (or replayed) ones animate their journey. */
 export function PipelineStage({ journeys, fresh, replay, max = 8, compact = false }: {
@@ -188,8 +191,8 @@ export function PipelineStage({ journeys, fresh, replay, max = 8, compact = fals
 
   return (
     <div className="border border-border">
-      <div className="grid border-b border-border" style={{ gridTemplateColumns: compact ? "7rem 1fr" : "11rem 1fr" }}>
-        <div className="flex items-end px-3 py-2 text-[11px] uppercase tracking-wider text-muted-foreground">Decision</div>
+      <div className={cn("grid border-b border-border", laneCols(compact))}>
+        <div className="hidden items-end px-3 py-2 text-[11px] uppercase md:flex tracking-wider text-muted-foreground">Decision</div>
         <div className="grid" style={{ gridTemplateColumns: `repeat(${STATIONS.length}, minmax(0, 1fr))` }}>
           {STATIONS.map(({ key, label, icon: Icon }) => (
             <div key={key} className="flex flex-col items-center gap-0.5 px-1 py-2 text-center">
@@ -230,13 +233,13 @@ function Lane({ j, animate, compact }: { j: Journey; animate: boolean; compact: 
   return (
     <Link
       to={`/decisions/${j.id}`}
-      className={cn("grid items-center border-b border-border last:border-b-0 hover:bg-muted/40", animate && "live-slide-in")}
-      style={{ gridTemplateColumns: compact ? "7rem 1fr" : "11rem 1fr" }}
+      className={cn("grid items-center border-b border-border last:border-b-0 hover:bg-muted/40", laneCols(compact), animate && "live-slide-in")}
     >
-      <div className="min-w-0 px-3 py-2">
+      <div className="min-w-0 px-3 pt-2.5 md:py-2">
         <div className="flex items-center gap-1.5">
           <span className={cn("font-mono text-[10px]", j.side === "BUY" ? "text-pnl-up" : "text-pnl-down")}>{j.side}</span>
           <span className="truncate text-sm">{label}</span>
+          <span className={cn("ml-auto shrink-0 pl-2 text-xs md:hidden", TONE_TEXT[r.tone])}>{r.label}</span>
         </div>
         {!compact && (
           <div className="truncate text-[11px] text-muted-foreground">
@@ -244,7 +247,7 @@ function Lane({ j, animate, compact }: { j: Journey; animate: boolean; compact: 
           </div>
         )}
       </div>
-      <div className="relative h-10" style={{ ["--track-ms" as string]: `${trackMs}ms` }}>
+      <div className="relative h-11 md:h-10" style={{ ["--track-ms" as string]: `${trackMs}ms` }}>
         <div className="absolute top-1/2 h-px bg-border" style={{ left: `${from}%`, right: `${100 - pct(STATIONS.length - 1)}%` }} />
         <div
           className={cn("absolute top-1/2 h-0.5 -translate-y-px", TONE_BG[r.tone], animate && "live-track",
@@ -281,7 +284,7 @@ function Lane({ j, animate, compact }: { j: Journey; animate: boolean; compact: 
           );
         })}
         {!compact && (
-          <span className={cn("absolute right-2 top-1/2 -translate-y-1/2 font-mono text-[10px] uppercase", TONE_TEXT[r.tone])}>
+          <span className={cn("absolute right-2 top-1/2 hidden -translate-y-1/2 font-mono text-[10px] uppercase md:block", TONE_TEXT[r.tone])}>
             {endIdx < STATIONS.length - 1 && r.label}
           </span>
         )}

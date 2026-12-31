@@ -37,6 +37,7 @@ from orion.firm.option_chain import LiveChainSource
 from orion.firm.market import OpenAlgoMarket
 from orion.firm.review import Reviewer
 from orion.firm.stock_checks import NseBanList
+from orion.market.brief import MarketBrief
 from orion.notify.alerts import TradeAlerts
 from orion.notify.push import Pusher
 from orion.llm.gateway import AnthropicAdapter, Gateway
@@ -158,6 +159,9 @@ class FirmRunner:
         settings = get_settings()
         self.quotes = QuoteStream(settings.openalgo_ws_url, settings.openalgo_api_key.get_secret_value())
         self.quotes.start()
+        self.brief = MarketBrief(self.engine, self.client,
+                                 trading_day=lambda d: self.holidays.is_trading_day(d, "NSE"))
+        self._brief_last_try = datetime.min.replace(tzinfo=IST)
         self.firm = IntradayEngine(self.ledger,
                                    OpenAlgoMarket(self.client, CandleStore(self.engine), stream=self.quotes),
                                    self.reviewer, LiveExpiries(self.client), LiveOptionPicker(self.client),
@@ -269,6 +273,11 @@ class FirmRunner:
         if (now - self._rs_last_try).total_seconds() >= 60:
             self._rs_last_try = now
             self._research(snap, now)
+
+        # 2a'''. market brief: fetched rarely, in its own thread
+        if snap.market_brief.enabled and (now - self._brief_last_try).total_seconds() >= 60:
+            self._brief_last_try = now
+            self.brief.refresh_if_due(now)
 
         # 2a'. index trend desk: daily closes after the session; exits, rolls and entries near the next close
         trd_cfg = TrendConfig.model_validate(self.store.get("trend").data)

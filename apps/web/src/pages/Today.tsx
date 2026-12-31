@@ -8,6 +8,7 @@ import {
 import { Page } from "@/components/layout/Layout";
 import { EventFeed, useFreshIds } from "@/components/live/Live";
 import { DayAgenda, DayLanes } from "@/components/today/DayTimeline";
+import { MarketBrief } from "@/components/today/MarketBrief";
 import { NextScan } from "@/components/today/NextScan";
 import { QuietOverview } from "@/components/today/QuietOverview";
 import { ApprovalCard } from "@/components/trading/Approvals";
@@ -137,6 +138,7 @@ function FullOverview() {
 
       <div className="mt-6 lg:mt-8"><DayLanes lanes={lanes} now={nowMin} /></div>
 
+      <MarketBrief now={now} className="mt-8 lg:mt-10" />
       <div className="mt-8 grid grid-cols-1 gap-8 lg:mt-10 xl:grid-cols-3">
         <section>
           <Heading to="/inbox" link="Open inbox">Needs you</Heading>

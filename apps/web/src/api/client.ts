@@ -761,6 +761,21 @@ export type ResearchRun = {
   proposals: Proposal[];
 };
 
+export type MarketPrice = { key: string; label: string; price: number; change_pct: number | null; trading: boolean; high?: number; low?: number };
+export type MarketBrief = {
+  kind: "morning" | "closing";
+  /** Sectors run from strongest to weakest. */
+  close: { day: string; sectors: { label: string; change_pct: number }[] } | null;
+  prices: MarketPrice[];
+  flows: { fii: number; dii: number; day: string } | null;
+  headlines: { title: string; link: string; source: string; at: string }[];
+  sources: Record<string, { ok_at: string | null; failed: boolean }>;
+};
+
+export function useMarketBrief() {
+  return useQuery({ queryKey: ["market-brief"], queryFn: () => request<MarketBrief | null>("/market-brief"), refetchInterval: 5 * 60_000 });
+}
+
 export function useResearch() {
   return useQuery({
     queryKey: ["research"], queryFn: () => request<{ runs: ResearchRun[]; next: string; running: boolean }>("/research"),

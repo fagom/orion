@@ -53,6 +53,6 @@ def clean_engine(engine):
             "account_snapshots, day_halts, journal_entries, app_users, widget_keys, push_subscriptions, lt_orders, lt_theses, lt_screens, lt_holdings, lt_runs, "
             "chain_snapshots, recorder_runs, trd_positions, trd_signals, trd_runs, "
             "chain_snapshots, recorder_runs, sw_positions, sw_signals, sw_runs, "
-            "rs_proposals, rs_runs, scan_runs cascade"
+            "rs_proposals, rs_runs, scan_runs, market_brief cascade"
         ))
     return engine

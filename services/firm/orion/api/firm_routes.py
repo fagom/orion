@@ -390,6 +390,15 @@ def router() -> APIRouter:
             raise HTTPException(409, "A rebalance is already running")
         return {"started": True}
 
+    # ------------------------------------------------------------ market brief
+    @r.get("/market-brief")
+    def market_brief(request: Request):
+        """The morning or closing brief for the Overview; null when switched off."""
+        from orion.market.brief import MarketBrief
+
+        cfg = load_snapshot(request.app.state.store).market_brief
+        return MarketBrief(request.app.state.engine).read(cfg, datetime.now(IST)) if cfg.enabled else None
+
     # ------------------------------------------------------------ strategy research
     @r.get("/research")
     def rs_overview(request: Request):

@@ -2,6 +2,12 @@
  *  floor pivots with the central pivot range (CPR) and the previous period's high and low. */
 import { type KLineData, registerIndicator } from "klinecharts";
 
+import { DOWN, UP } from "./theme";
+
+/** The built-in volume bars: part of the chart, so not in the indicator list. */
+export const VOLUME = "ORION_VOLUME";
+const VOLUME_HEIGHT = 0.2;
+
 const IST_MS = 5.5 * 3600_000;
 const DAY_MS = 86_400_000;
 /** IST calendar day number of a bar. */
@@ -26,6 +32,7 @@ function atr(data: KLineData[], n: number): (number | undefined)[] {
   return out;
 }
 
+type Volume = { volume?: number; up?: boolean };
 type Vwap = { vwap?: number };
 type Super = { up?: number; dn?: number };
 type Atr = { atr?: number };
@@ -126,6 +133,38 @@ export function registerOrionIndicators() {
     calcParams: [14],
     figures: [{ key: "atr", title: "ATR: ", type: "line" }],
     calc: (data, ind) => atr(data, ind.calcParams[0] ?? 14).map((v) => ({ atr: v })),
+  });
+
+  // Volume sits along the bottom of the candles, as on TradingView. It draws itself against the tallest bar on
+  // screen: as a declared figure its values would stretch the price axis.
+  registerIndicator<Volume>({
+    name: VOLUME,
+    shortName: "Vol",
+    precision: 0,
+    zLevel: -1,
+    figures: [],
+    calc: (data) => data.map((k) => ({ volume: k.volume, up: k.close >= k.open })),
+    // The candle readout above already shows the volume.
+    createTooltipDataSource: () => ({ name: "", calcParamsText: "", features: [], legends: [] }),
+    draw: ({ ctx, chart, indicator, bounding, xAxis }) => {
+      const { from, to } = chart.getVisibleRange();
+      const rows = indicator.result;
+      let max = 0;
+      for (let i = from; i < to; i++) max = Math.max(max, rows[i]?.volume ?? 0);
+      if (!max) return true;
+      const { halfGapBar } = chart.getBarSpace();
+      const width = Math.max(1, halfGapBar * 2);
+      ctx.save();
+      for (let i = from; i < to; i++) {
+        const row = rows[i];
+        if (!row?.volume) continue;
+        const h = Math.max(1, (row.volume / max) * bounding.height * VOLUME_HEIGHT);
+        ctx.fillStyle = `${row.up ? UP : DOWN}4d`;
+        ctx.fillRect(xAxis.convertToPixel(i) - width / 2, bounding.height - h, width, h);
+      }
+      ctx.restore();
+      return true;
+    },
   });
 
   // Pivots draw themselves instead of declaring figures: KLineChart fits the price axis to every figure value,

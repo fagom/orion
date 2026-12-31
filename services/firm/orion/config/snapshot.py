@@ -15,6 +15,7 @@ from orion.config.schema import (
     ContractSpec,
     DeskConfig,
     LongTermConfig,
+    MarketBriefConfig,
     FirmConfig,
     PaperBrokerConfig,
     ResearchConfig,
@@ -49,6 +50,7 @@ class Snapshot:
     contracts: dict[str, ContractSpec] = field(default_factory=dict)  # by symbol root, e.g. "CRUDEOIL"
     longterm: "LongTermConfig | None" = None
     research: ResearchConfig = field(default_factory=ResearchConfig)
+    market_brief: MarketBriefConfig = field(default_factory=MarketBriefConfig)
     versions: dict[str, int] = field(default_factory=dict)  # "kind/key" -> version
 
     def desk_capital(self, desk_key: str) -> float:
@@ -108,5 +110,6 @@ def load_snapshot(store: ConfigStore) -> Snapshot:
         contracts=contracts,
         longterm=one("longterm"),
         research=one("research"),
+        market_brief=one("market_brief"),
         versions=versions,
     )

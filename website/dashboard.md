@@ -23,6 +23,12 @@ The **Day** tab answers "what is the firm doing?" at a glance:
 - **Next scan**: which desks scan next, with a countdown.
 - **Figures**: paper and account P&L, account balance, how much of the daily limit is used, AI spend, agents on duty.
 - **Timeline**: one lane per desk. Bars are trades, dots are ideas that were not taken, the vertical line is now.
+- **Morning brief**: GIFT Nifty, Nifty, India VIX, crude, natural gas and gold, what foreign and Indian funds bought or
+  sold, and a few headlines that open at their source. For reading only: no agent or trading rule sees it. *Settings → Market
+  brief* sets the number of headlines or turns it off.
+- **Closing brief**: takes the morning brief's place from about 15:40 until 06:00 on the next weekday. Index closes, where
+  Nifty finished in its range, the strongest and weakest sectors, fund flows (NSE publishes the day's in the evening) and
+  headlines since the close.
 - **Needs you / Just happened / Coming up**: approvals and halts, the latest events, and the rest of the day's schedule.
 
 ## Live

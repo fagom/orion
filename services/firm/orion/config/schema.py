@@ -628,6 +628,21 @@ class ResearchConfig(ConfigModel):
                                "looks good by luck.", section="Testing", ge=1, le=6)
 
 
+# ------------------------------------------------------------ market brief --
+
+
+class MarketBriefConfig(ConfigModel):
+    """What the market brief on the Overview shows. It is for reading only: nothing in it reaches trading."""
+
+    enabled: bool = param(True, label="Show the market brief", help="Off: nothing is fetched and the Overview hides "
+                          "it.", section="Overview", widget="toggle")
+    closing: bool = param(True, label="Closing brief after the market closes", help="From about 15:40 until 06:00 on "
+                          "the next weekday. Off: the morning brief stays all day.", section="Overview",
+                          widget="toggle")
+    headlines: int = param(5, label="Headlines", help="From Mint, Economic Times and BusinessLine. 0 hides them.",
+                           section="Overview", ge=0, le=12)
+
+
 # ---------------------------------------------------------------- routines --
 
 
@@ -997,6 +1012,8 @@ KINDS: dict[str, Kind] = {
              "trading"),
         Kind("research", ResearchConfig, "Strategy research",
              "When the Strategy Researcher studies the desks, and how its proposals are tested.", True, "system"),
+        Kind("market_brief", MarketBriefConfig, "Market brief",
+             "The morning and closing briefs on the Overview: prices, fund flows and headlines. For reading only.", True, "system"),
         Kind("routines", RoutinesConfig, "Routines", "Schedules for scanners and journals.", True,
              "system"),
         Kind("recorder", RecorderConfig, "Data recorder",

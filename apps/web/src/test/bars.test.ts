@@ -25,13 +25,6 @@ describe("barClose", () => {
     expect(sessionOpen("MCX", ist("2026-12-30T23:40:00"))).toBe(true);
     expect(sessionOpen("MCX", ist("2026-07-15T23:40:00"))).toBe(false);
   });
-  it("follows UTC for crypto, at any hour", () => {
-    expect(close("CRYPTO", "4h", "2026-12-27T03:00:00")).toBe("2026-12-27T05:30");
-    expect(close("CRYPTO", "D", "2026-12-27T03:00:00")).toBe("2026-12-27T05:30");
-    expect(close("CRYPTO", "D", "2026-12-27T06:00:00")).toBe("2026-12-28T05:30");
-    expect(close("CRYPTO", "W", "2026-12-27T06:00:00")).toBe("2026-12-28T05:30"); // Sunday, UTC week ends
-    expect(close("CRYPTO", "M", "2026-12-30T06:00:00")).toBe("2027-01-01T05:30");
-  });
   it("ends weeks and months with their last weekday session", () => {
     expect(close("NSE", "W", "2026-12-30T10:00:00")).toBe("2027-01-01T15:30"); // Wednesday -> Friday
     expect(close("NSE", "M", "2026-12-30T10:00:00")).toBe("2026-12-31T15:30");

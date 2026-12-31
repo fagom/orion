@@ -47,44 +47,7 @@ def _desks_now(request: Request, snap) -> dict[str, dict]:
     runner = getattr(request.app.state, "runner", None)
     check = runner.holidays.is_trading_day if runner is not None else None
     now = datetime.now(IST)
-    out = {k: desk_schedule(snap, k, now, check) for k in snap.desks}
-    crypto = _crypto_desk(request, now)
-    if crypto is not None:
-        out[crypto["desk_key"]] = crypto
-    return out
-
-
-def _crypto_desk(request: Request, now: datetime) -> dict | None:
-    """The crypto desk's schedule row, when it is set up (it runs outside the Indian desk engine)."""
-    from orion.config.schema import CryptoConfig
-    from orion.crypto.desk import desk_status
-    from orion.data.openalgo_client import crypto_configured
-
-    try:
-        cfg = CryptoConfig.model_validate(request.app.state.store.get("crypto").data)
-    except Exception:  # noqa: BLE001 - no or invalid crypto config: the desk lists only Indian desks
-        return None
-    configured = crypto_configured()
-    if not configured and not cfg.enabled:
-        return None
-    return desk_status(cfg, now, configured)
-
-
-def _crypto_today(request: Request, today: date) -> dict[str, float | int]:
-    """The crypto book's part of today's firm numbers, in rupees: trades closed today plus open marks (its positions
-    run for days, so 'today' is what closed today and what is open now). Kept out of the Indian risk gate."""
-    r = _rows(request, """
-        select coalesce(sum(net_pnl) filter (where (closed_at at time zone 'Asia/Kolkata')::date = :d), 0) as realized,
-               coalesce(sum((case when side = 'BUY' then 1 else -1 end) * (coalesce(last_price, entry_price)
-                            - entry_price) * qty * multiplier) filter (where closed_at is null), 0) as unrealized,
-               count(*) filter (where closed_at is null) as open,
-               count(*) filter (where (opened_at at time zone 'Asia/Kolkata')::date = :d) as opened
-        from positions where mode = 'live' and book = 'crypto'
-          and (closed_at is null or (closed_at at time zone 'Asia/Kolkata')::date = :d)""", {"d": today})[0]
-    realized, unreal = float(r["realized"] or 0), float(r["unrealized"] or 0)
-    return {"realized_pnl": round(realized, 2), "unrealized_pnl": round(unreal, 2),
-            "day_pnl": round(realized + unreal, 2), "open_positions": int(r["open"] or 0),
-            "trades_today": int(r["opened"] or 0)}
+    return {k: desk_schedule(snap, k, now, check) for k in snap.desks}
 
 
 def agents_now(request: Request) -> list[dict[str, Any]]:
@@ -504,46 +467,6 @@ def router() -> APIRouter:
             raise HTTPException(409, "An evaluation is already running")
         return {"started": True, "day": d.isoformat()}
 
-    # -------------------------------------------------------------- crypto desk
-    @r.get("/crypto/book")
-    def cr_book(request: Request):
-        from orion.config.schema import CryptoConfig
-        from orion.crypto.desk import CryptoDesk
-        from orion.data.openalgo_client import crypto_configured
-
-        cfg = CryptoConfig.model_validate(request.app.state.store.get("crypto").data)
-        book = CryptoDesk(request.app.state.engine).book(cfg)
-        book["open"] = [_jsonable(p) for p in book["open"]]
-        book["closed"] = [_jsonable(p) for p in book["closed"]]
-        book["configured"] = crypto_configured()
-        book["enabled"] = cfg.enabled
-        book["timeframe"] = cfg.timeframe
-        return book
-
-    @r.get("/crypto/signals")
-    def cr_signals(request: Request, limit: int = Query(100, ge=1, le=1000)):
-        return _rows(request, "select * from cr_signals order by bar_ts desc, created_at desc limit :l", {"l": limit})
-
-    @r.get("/crypto/runs")
-    def cr_runs(request: Request, limit: int = Query(30, ge=1, le=500)):
-        return _rows(request, "select * from cr_runs order by started_at desc limit :l", {"l": limit})
-
-    @r.post("/crypto/evaluate")
-    def cr_evaluate_now(request: Request):
-        """Evaluate the newest closed bar now, in the background (once per bar). Needs the firm runner."""
-        from orion.config.schema import CryptoConfig
-
-        runner = getattr(request.app.state, "runner", None)
-        if runner is None:
-            raise HTTPException(409, "The firm runner is not running in this process; start Orion with ./orion start")
-        if runner.crypto.market is None:
-            raise HTTPException(409, "No crypto OpenAlgo key is configured (ORION_CRYPTO_OPENALGO_API_KEY)")
-        cfg = CryptoConfig.model_validate(request.app.state.store.get("crypto").data)
-        if not runner.start_crypto_run(load_snapshot(request.app.state.store), cfg, datetime.now(IST), "manual",
-                                       monitor=True):
-            raise HTTPException(409, "A crypto run is already in progress")
-        return {"started": True}
-
     # -------------------------------------------------------------- post-results desk
     @r.get("/swing/book")
     def sw_book(request: Request):
@@ -705,16 +628,14 @@ def router() -> APIRouter:
                    count(*) filter (where status = 'blocked') as blocked
             from decisions where mode = 'live' and session_date = :d
         """, {"d": today})[0]
-        crypto = _crypto_today(request, today)
         return {
             "session_date": today.isoformat(),
             "trading_enabled": snap.firm.trading_enabled,
             "capital_inr": capital,
-            "day_pnl": round(book.day_pnl + crypto["day_pnl"], 2),
-            "realized_pnl": round(book.realized_pnl_today + crypto["realized_pnl"], 2),
-            "open_positions": len(book.open_positions) + crypto["open_positions"],
-            "trades_today": book.trades_today + crypto["trades_today"],
-            "crypto": crypto,
+            "day_pnl": round(book.day_pnl, 2),
+            "realized_pnl": round(book.realized_pnl_today, 2),
+            "open_positions": len(book.open_positions),
+            "trades_today": book.trades_today,
             "month_llm_usd": round(ledger.month_spend(start), 4),
             "llm_budget_usd": snap.firm.llm_monthly_budget_usd,
             "last_scan_at": last_scan[0]["started_at"] if last_scan else None,

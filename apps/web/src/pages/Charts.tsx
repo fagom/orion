@@ -905,14 +905,9 @@ function drawTrade(chart: Chart, bars: KLineData[], lastTs: number, t: ChartTrad
     : t.side;
   const entryValue = isOption ? (t.index_entry ?? t.entry_spot ?? entryBar?.close) : t.entry_price;
   const contract = isOption ? t.symbol.replace(/^[A-Z]+?(\d{2}[A-Z]{3}\d{2})/, "") : "";
-  const crypto = t.source === "crypto";
-  const rule = crypto ? ` · ${t.strategy === "ema20_50" ? "EMA 20/50" : "Donchian"}` : "";
-  const label = isOption ? `${t.side} ${contract} @ ${fmt(t.entry_price)}` : `${t.side} ${t.qty} @ ${fmt(t.entry_price)}${rule}`;
+  const label = isOption ? `${t.side} ${contract} @ ${fmt(t.entry_price)}` : `${t.side} ${t.qty} @ ${fmt(t.entry_price)}`;
   const pnl = t.net_pnl;
-  const money = (v: number) =>
-    crypto
-      ? `${v >= 0 ? "+" : "−"}${Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2 })} USDT`
-      : `${v >= 0 ? "+" : "−"}₹${Math.abs(v).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+  const money = (v: number) => `${v >= 0 ? "+" : "−"}₹${Math.abs(v).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
   const exitBar = closed !== null ? barAt(bars, closed) : null;
   const exitValue = closed !== null ? (isOption ? exitBar?.close : (t.exit_price ?? undefined)) : undefined;
   const exitLabel =

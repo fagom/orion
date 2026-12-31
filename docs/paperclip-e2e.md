@@ -171,9 +171,9 @@ CEO
 ```
 CIO  (board-facing, sets allocation)
  ├── Research / Strategy   (backtests, edge validation)
- ├── Market Analysts       (Nifty · Options · MCX · Crypto desks)
+ ├── Market Analysts       (Nifty · Options · MCX desks)
  ├── Risk Officer          (deterministic gate + explanatory agent)
- ├── Execution             (non-LLM service → Dhan / CoinDCX)
+ ├── Execution             (non-LLM service → Dhan)
  └── Journal / Post-mortem
 ```
 

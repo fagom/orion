@@ -48,7 +48,4 @@ else that changes the account or the OpenAlgo instance.
    `ORION_OPENALGO_HOST`.
 3. A broker plan that includes historical data and option chains, for the options and MCX desks.
 
-The [Crypto desk](/firm/desks) is optional and uses a **second** OpenAlgo instance connected to a crypto broker, through
-the same read-only client.
-
 Orion and OpenAlgo can run on the same machine (that is how the reference deployment runs) or apart.

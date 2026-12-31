@@ -153,7 +153,7 @@ def default_grid(timeframes: list[str] | None = None, setups: list[str] | None =
         for stop, tgt in risk:
             out.append(Variant(f"{setup}/{tf}/{window}/stop{stop}/R{tgt}/{ex}{tag}", setup, tf, window, stop, tgt,
                                ex, ctx))
-    if timeframes is None and setups is None:  # slower trend-following (held up in earlier crypto research)
+    if timeframes is None and setups is None:  # slower trend-following
         for stop, tgt in risk:
             out.append(Variant(f"ema_pullback/1h/day/stop{stop}/R{tgt}", "ema_pullback", "1h", "day", stop, tgt))
     return out

@@ -35,8 +35,8 @@ describe("tradesOn", () => {
   });
   it("names options by direction and other trades by symbol", () => {
     const t = tradesOn(DAY, now, [pos("a", at("10:00"), null, 0, { symbol: "NIFTY05JAN26000PE" }),
-      pos("b", at("10:01"), null, 0, { symbol: "ETHUSDT", underlying: null, instrument: "futures" })]);
-    expect(t.map((x) => x.label)).toEqual(["NIFTY put", "ETHUSDT"]);
+      pos("b", at("10:01"), null, 0, { symbol: "CRUDEOILM", underlying: null, instrument: "futures" })]);
+    expect(t.map((x) => x.label)).toEqual(["NIFTY put", "CRUDEOILM"]);
   });
 });
 
@@ -49,7 +49,7 @@ describe("lanes and range", () => {
     expect(lanes[0]!.rows.map((r) => r.map((t) => t.id))).toEqual([["a", "c"], ["b"]]);
   });
   it("covers market hours and now, and a 24-hour desk does not stretch it", () => {
-    const lanes = lanesFor([desk("idx"), desk("crypto", { session_open: "00:00", session_close: "24:00" })], [], []);
+    const lanes = lanesFor([desk("idx"), desk("mcx", { session_open: "00:00", session_close: "24:00" })], [], []);
     expect(dayRange(lanes, 17 * 60 + 5)).toEqual([540, 1080]);
   });
   it("still has a usable width with no desks", () => {
@@ -62,12 +62,12 @@ describe("lanes and range", () => {
 describe("ideas, coming up and next scan", () => {
   const now = new Date(at("12:00")).getTime();
   it("lists only today's ideas that did not fill", () => {
-    const d = (id: string, status: string, created: string) => ({ id, status, created_at: created, symbol: "ETH", side: "SELL", desk_key: "crypto" }) as DecisionRow;
+    const d = (id: string, status: string, created: string) => ({ id, status, created_at: created, symbol: "GOLD", side: "SELL", desk_key: "mcx" }) as DecisionRow;
     expect(ideasOn(DAY, [d("1", "filled", at("10:00")), d("2", "blocked", at("11:00")), d("3", "vetoed", at("11:00", "2026-12-29"))]).map((i) => i.id)).toEqual(["2"]);
   });
   it("sorts next scans and square-offs, skipping past ones", () => {
     const up = comingUp([desk("idx", { next_scan_at: at("12:15") }), desk("mcx", { next_scan_at: at("09:00", "2026-12-31"), in_session: false }),
-      desk("late", { square_off: "11:00" }), desk("crypto", { square_off: "—" })], now);
+      desk("late", { square_off: "11:00" }), desk("mcx", { square_off: "—" })], now);
     expect(up.map((u) => u.key)).toEqual(["idx-scan", "idx-off", "mcx-scan"]);
     expect(whenIst(up[2]!.at, now)).toBe("Thu 09:00");
   });
@@ -77,7 +77,7 @@ describe("nextScan", () => {
   const now = new Date(at("12:00")).getTime();
   it("groups desks due together and paces the bar by the shortest timeframe", () => {
     const n = nextScan([desk("mcx", { timeframe: "15m", next_scan_at: at("12:05") }), desk("idx", { timeframe: "5m", next_scan_at: at("12:05") }),
-      desk("crypto", { timeframe: "4h", next_scan_at: at("13:30") }), desk("off", { enabled: false, next_scan_at: at("12:01") })], now)!;
+      desk("mcx", { timeframe: "4h", next_scan_at: at("13:30") }), desk("off", { enabled: false, next_scan_at: at("12:01") })], now)!;
     expect(n.desks).toEqual(["mcx", "idx"]);
     expect(n.progress).toBeCloseTo(0, 1);
   });

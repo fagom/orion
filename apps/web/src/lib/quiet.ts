@@ -27,7 +27,7 @@ export function headline(s: QuietState): string {
 }
 
 const SHORT: Record<string, string> = {
-  "index-options": "Index", "stock-options": "Stocks", "mcx-options": "Commodities", crypto: "Crypto",
+  "index-options": "Index", "stock-options": "Stocks", "mcx-options": "Commodities",
 };
 
 export type QuietDesk = { key: string; name: string; text: string; tone: "closed" | "live" | "held" };

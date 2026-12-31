@@ -1,3 +1,4 @@
+import { LayoutDashboard, Moon } from "lucide-react";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 
@@ -8,6 +9,7 @@ import { Page } from "@/components/layout/Layout";
 import { EventFeed, useFreshIds } from "@/components/live/Live";
 import { DayAgenda, DayLanes } from "@/components/today/DayTimeline";
 import { NextScan } from "@/components/today/NextScan";
+import { QuietOverview } from "@/components/today/QuietOverview";
 import { ApprovalCard } from "@/components/trading/Approvals";
 import { ProposalCard } from "@/components/trading/Research";
 import { Pnl } from "@/components/trading/bits";
@@ -15,7 +17,9 @@ import { useNow } from "@/components/trading/Presence";
 import { dollars, PrivateText, rupees } from "@/components/trading/Private";
 import { Stat, StatStrip } from "@/components/trading/Stats";
 import { comingUp, ideasOn, istDay, istMinute, lanesFor, tradesOn, whenIst } from "@/lib/day";
+import { setOverviewView, useOverviewView } from "@/lib/overviewView";
 import { useAmountsHidden } from "@/lib/privacy";
+import { cn } from "@/lib/utils";
 
 import { LiveBadge } from "./Live";
 
@@ -35,7 +39,37 @@ function Heading({ children, to, link }: { children: string; to?: string; link?:
   );
 }
 
+const VIEWS = [
+  { key: "full", label: "Full", icon: LayoutDashboard, title: "Everything about today" },
+  { key: "quiet", label: "Quiet", icon: Moon, title: "One calm screen without numbers" },
+] as const;
+
+function ViewSwitch() {
+  const view = useOverviewView();
+  return (
+    <div role="group" aria-label="Overview style" className="flex rounded-md border border-border p-0.5">
+      {VIEWS.map(({ key, label, icon: Icon, title }) => (
+        <button key={key} type="button" onClick={() => setOverviewView(key)} aria-pressed={view === key} title={title}
+                className={cn("inline-flex h-8 items-center gap-1.5 rounded px-2.5 text-xs transition-colors",
+                  view === key ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}>
+          <Icon className="size-3.5" /> {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function TodayPage() {
+  const quiet = useOverviewView() === "quiet";
+  const runner = useRunner();
+  return (
+    <Page title="Overview" actions={<>{!quiet && <LiveBadge running={Boolean(runner.data?.running)} />}<ViewSwitch /></>}>
+      {quiet ? <QuietOverview /> : <FullOverview />}
+    </Page>
+  );
+}
+
+function FullOverview() {
   const now = useNow(15_000);
   const day = istDay(now);
   const nowMin = istMinute(now);
@@ -43,7 +77,6 @@ export function TodayPage() {
 
   const status = useFirmStatus();
   const account = useAccount();
-  const runner = useRunner();
   const desks = useDesksStatus();
   const agents = useAgentsStatus();
   const recent = usePositions("all");
@@ -81,7 +114,7 @@ export function TodayPage() {
     hidden && n != null && of ? <span>{pct(n, of)}</span> : <Pnl value={n} />;
 
   return (
-    <Page title="Overview" actions={<LiveBadge running={Boolean(runner.data?.running)} />}>
+    <>
       <NextScan desks={desks.data} />
       {failed && <p className="mt-2 text-sm text-destructive">Some of today could not be loaded: {failed.message}</p>}
 
@@ -143,6 +176,6 @@ export function TodayPage() {
           )}
         </section>
       </div>
-    </Page>
+    </>
   );
 }

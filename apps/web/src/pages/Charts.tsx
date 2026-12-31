@@ -50,7 +50,7 @@ import {
   useChartTrades,
 } from "@/api/client";
 import { BarCountdown } from "@/components/chart/BarCountdown";
-import { heikinAshi, registerOrionIndicators } from "@/components/chart/indicators";
+import { heikinAshi, registerOrionIndicators, VOLUME } from "@/components/chart/indicators";
 import { type LevelMark, registerOrionOverlays, type TradeMark } from "@/components/chart/overlays";
 import { chartStyles, DOWN, UP } from "@/components/chart/theme";
 import { PageHeader } from "@/components/layout/Layout";
@@ -102,7 +102,7 @@ const MAIN_INDICATORS: IndicatorDef[] = [
   { name: "BBI", label: "Bull and bear index", params: [3, 6, 12, 24] },
 ];
 const SUB_INDICATORS: IndicatorDef[] = [
-  { name: "VOL", label: "Volume", params: [20] },
+  { name: "VOL", label: "Volume with average", params: [20] },
   { name: "RSI", label: "RSI", params: [14] },
   { name: "MACD", label: "MACD", params: [12, 26, 9] },
   { name: "ATR", label: "Average true range", params: [14] },
@@ -177,6 +177,7 @@ type Prefs = {
   kind: ChartKind;
   indicators: string[];
   params: Record<string, number[]>;
+  volume: boolean;
   trades: boolean;
   magnet: boolean;
 };
@@ -187,14 +188,18 @@ const DEFAULT_PREFS: Prefs = {
   underlying: "NIFTY",
   interval: "5m",
   kind: "candle_solid",
-  indicators: ["EMA", "VWAP", "VOL", "RSI"],
+  indicators: ["EMA", "VWAP", "RSI"],
   params: {},
+  volume: true,
   trades: true,
   magnet: true,
 };
-function loadPrefs(): Prefs {
+export function loadPrefs(): Prefs {
   try {
-    return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") };
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>;
+    // Saved before volume was part of the chart: drop the separate volume panel everyone had by default.
+    if (saved.volume === undefined && saved.indicators) saved.indicators = saved.indicators.filter((n) => n !== "VOL");
+    return { ...DEFAULT_PREFS, ...saved };
   } catch {
     return DEFAULT_PREFS;
   }
@@ -538,13 +543,21 @@ export function ChartsPage() {
     haRef.current = ha;
   }, [prefs.symbol, prefs.exchange, prefs.interval, prefs.kind]);
 
+  // ---- volume -----------------------------------------------------------
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    if (!prefs.volume) chart.removeIndicator({ name: VOLUME });
+    else if (!chart.getIndicators({ name: VOLUME }).length) chart.createIndicator({ name: VOLUME, paneId: "candle_pane" }, true);
+  }, [prefs.volume]);
+
   // ---- indicators -------------------------------------------------------
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
     const want = new Set(prefs.indicators);
     const have = new Set(chart.getIndicators().map((i) => i.name));
-    for (const name of have) if (!want.has(name)) chart.removeIndicator({ name });
+    for (const name of have) if (name !== VOLUME && !want.has(name)) chart.removeIndicator({ name });
     for (const name of prefs.indicators) {
       const def = ALL_INDICATORS.find((d) => d.name === name);
       if (!def) continue;
@@ -810,7 +823,7 @@ export function ChartsPage() {
           </div>
           <BarCountdown exchange={prefs.exchange} interval={prefs.interval} />
           <Divider />
-          <ChartKindPicker value={prefs.kind} onChange={(kind) => setPrefs({ kind })} />
+          <ChartKindPicker value={prefs.kind} onChange={(kind) => setPrefs({ kind })} volume={prefs.volume} onVolume={(volume) => setPrefs({ volume })} />
           <IndicatorPicker
             active={prefs.indicators}
             params={prefs.params}
@@ -1105,7 +1118,12 @@ function SymbolPicker({ current, onChoose }: { current: Prefs; onChoose: (i: { s
   );
 }
 
-function ChartKindPicker({ value, onChange }: { value: ChartKind; onChange: (k: ChartKind) => void }) {
+function ChartKindPicker({ value, onChange, volume, onVolume }: {
+  value: ChartKind;
+  onChange: (k: ChartKind) => void;
+  volume: boolean;
+  onVolume: (on: boolean) => void;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -1131,6 +1149,11 @@ function ChartKindPicker({ value, onChange }: { value: ChartKind; onChange: (k: 
             {k.label}
           </button>
         ))}
+        <button type="button" role="switch" aria-checked={volume} onClick={() => onVolume(!volume)}
+                className="mt-1 flex w-full items-center gap-2 border-t border-border px-2 pt-2 pb-1.5 text-left text-sm hover:bg-accent">
+          <Check className={cn("size-3.5", !volume && "invisible")} />
+          Volume bars
+        </button>
       </PopoverContent>
     </Popover>
   );

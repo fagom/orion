@@ -145,7 +145,7 @@ export function PageHeader({ title, actions }: { title: string; actions?: React.
     document.title = title === "Overview" ? "Orion" : `${title} · Orion`;
   }, [title]);
   return (
-    <header className="sticky top-0 z-10 flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-background/95 px-4 py-2 backdrop-blur md:px-6">
+    <header className="sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-background/95 px-4 py-2 backdrop-blur md:px-6">
       <h1 className="min-w-0 truncate text-sm font-semibold tracking-[var(--tracking-label)] uppercase">{title}</h1>
       <div className="flex-1" />
       {actions}

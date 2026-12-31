@@ -9,7 +9,7 @@ Six menus, with each menu's pages as tabs. On a phone the menus sit in a bar at 
 | **Overview** | Day, Live, Floor, Inbox (orders to approve, trading halts), Expiries |
 | **Charts** | Candles for every followed instrument, with indicators, drawing tools and Orion's own trades |
 | **Trades** | Decisions (every proposal with its full timeline), Positions, Results (14-day charts), Journal |
-| **Desks** | All desks and their settings, the long-term Portfolio, Index trend, Post-results, Crypto |
+| **Desks** | All desks and their settings, the long-term Portfolio, Index trend, Post-results |
 | **Team** | Agents (settings, runs, audit trail, costs), Org chart, Costs |
 | **Settings** | All settings, Risk, Strategies, Routines (schedules, recorder runs, latest option chains), Alerts, Phone widget, Activity, System |
 

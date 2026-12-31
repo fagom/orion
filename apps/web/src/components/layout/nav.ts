@@ -40,7 +40,6 @@ export const NAV: NavGroup[] = [
       { to: "/portfolio", label: "Portfolio" },
       { to: "/trend", label: "Index trend" },
       { to: "/swing", label: "Post-results" },
-      { to: "/crypto", label: "Crypto" },
     ],
   },
   {

@@ -14,7 +14,6 @@ services/firm/            Python core (FastAPI, SQLAlchemy, pandas, openalgo.ta,
   orion/longterm/         screen, sizing, research/PM desk
   orion/trend/            index trend desk
   orion/swing/            post-results desk
-  orion/crypto/           crypto trend desk
   orion/backtest/         session replay, strategy research
   orion/research/         the Strategy Researcher: weekly study, replay tests, approvals
   orion/llm/              agent gateway (structured verdicts, budgets, cost tracking)

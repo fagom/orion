@@ -48,9 +48,9 @@ function subscribe(l: () => void) {
 /** Only needed where CSS cannot reach: canvas labels and native `title` tooltips. */
 export const useAmountsHidden = () => useSyncExternalStore(subscribe, () => hidden);
 
-/** Config and feature keys that hold money (capital_inr, llm_budget_usd…); usdt_inr is a public exchange rate. */
+/** Config and feature keys that hold money (capital_inr, llm_budget_usd…). */
 export const isMoneyKey = (key: string) =>
-  !/(^|\.)usdt_inr$/.test(key) && /_(inr|usd|usdt)(_|$)|premium_per_lot/.test(key);
+  /_(inr|usd)(_|$)|premium_per_lot/.test(key);
 
 const NUM = String.raw`[+\-−]?\d[\d,]*(?:\.\d+)?(?:[-–]\d[\d,.]*\d|[-–]\d)?`;
 const SCALE = String.raw`(?:\s?(?:k|L|lakhs?|Cr|crores?)\b)?`;
@@ -58,7 +58,7 @@ const SCALE = String.raw`(?:\s?(?:k|L|lakhs?|Cr|crores?)\b)?`;
 const MONEY = new RegExp(
   [
     String.raw`[+\-−]?(?:₹|\$|\bRs\.?|\bINR)\s?${NUM}${SCALE}`,
-    String.raw`[+\-−]?\b\d[\d,]*(?:\.\d+)?\s?(?:USDT|INR|rupees|lakhs?|crores?)\b`,
+    String.raw`[+\-−]?\b\d[\d,]*(?:\.\d+)?\s?(?:INR|rupees|lakhs?|crores?)\b`,
     String.raw`(\b(?:P&L|PnL|profit|loss|lost|gained|made|charges|net|gross)(?: (?:of|was|is|at))?:? \(?)(${NUM})(?![\d,.]*\d|\s?(?:%|×|(?:R|x|trades?|times|points?|pts|lots?|days?)\b))`,
   ].join("|"),
   "gi",

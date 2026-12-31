@@ -41,7 +41,6 @@ start, but `./orion autostart on` avoids gaps.
 |---|---|
 | `ORION_DATABASE_URL` | Postgres (SQLAlchemy URL, `postgresql+psycopg://…`) |
 | `ORION_OPENALGO_HOST`, `ORION_OPENALGO_API_KEY` | Your OpenAlgo instance |
-| `ORION_CRYPTO_OPENALGO_HOST`, `ORION_CRYPTO_OPENALGO_API_KEY` | Optional: a second OpenAlgo instance on a crypto broker, for the Crypto desk |
 | `ORION_ANTHROPIC_API_KEY` | For the agents |
 | `ORION_CANDLES_DIR` | Store candles as Parquet files here (recommended) |
 | `ORION_RUN_FIRM` | `1` runs the firm inside the API process; `0` serves the dashboard only |

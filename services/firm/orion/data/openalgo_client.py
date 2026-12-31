@@ -72,12 +72,10 @@ UNAVAILABLE = (OpenAlgoError, httpx.TransportError)
 
 
 class OpenAlgoReadClient:
-    def __init__(self, settings: Settings | None = None, *, transport: httpx.BaseTransport | None = None,
-                 host: str | None = None, api_key: str | None = None):
-        """`host` and `api_key` point the client at another OpenAlgo instance (see `crypto_client`)."""
+    def __init__(self, settings: Settings | None = None, *, transport: httpx.BaseTransport | None = None):
         settings = settings or get_settings()
-        self._api_key = api_key if api_key is not None else settings.openalgo_api_key.get_secret_value()
-        self.host = (host or settings.openalgo_host).rstrip("/")
+        self._api_key = settings.openalgo_api_key.get_secret_value()
+        self.host = settings.openalgo_host.rstrip("/")
         self._http = httpx.Client(
             base_url=self.host + "/api/v1/",
             timeout=settings.openalgo_timeout_s,
@@ -149,18 +147,6 @@ class OpenAlgoReadClient:
 
     def timings(self, date: str) -> Any:
         return self.call("market/timings", {"date": date})
-
-
-def crypto_configured(settings: Settings | None = None) -> bool:
-    return bool((settings or get_settings()).crypto_openalgo_api_key.get_secret_value())
-
-
-def crypto_client(settings: Settings | None = None, *, transport: httpx.BaseTransport | None = None
-                  ) -> OpenAlgoReadClient:
-    """A read-only client for the crypto OpenAlgo instance (exchange CRYPTO), same allowlist as the main one."""
-    settings = settings or get_settings()
-    return OpenAlgoReadClient(settings, transport=transport, host=settings.crypto_openalgo_host,
-                              api_key=settings.crypto_openalgo_api_key.get_secret_value())
 
 
 def as_float(v) -> float | None:

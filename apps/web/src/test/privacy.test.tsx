@@ -15,7 +15,7 @@ describe("splitMoney", () => {
   it.each([
     ["Account day P&L ₹-12,345 reached the account loss limit (₹-10,000)", ["₹-12,345", "₹-10,000"]],
     ["1 lot risks ₹2,150 to the stop, above the ₹500 risk budget (0.5% of ₹1,00,000 desk capital)", ["₹2,150", "₹500", "₹1,00,000"]],
-    ["daily loss stop: 1,234.50 USDT lost today", ["1,234.50 USDT"]],
+    ["daily loss stop: 1,234.50 INR lost today", ["1,234.50 INR"]],
     ["Day P&L -4,500 is past the escalation trigger", ["-4,500"]],
     ["lost ₹1.5L on the day", ["₹1.5L"]],
     ["ADX 21, score 78.5, stop 24,350.00, gained 2.1R and 3.5%", []],
@@ -27,12 +27,12 @@ describe("splitMoney", () => {
 });
 
 it("knows which config keys hold money", () => {
-  expect(["capital_inr", "llm_monthly_budget_usd", "capital_usdt", "chain.cost_per_lot_inr"].every(isMoneyKey)).toBe(true);
-  expect(["usdt_inr", "risk_per_trade_pct", "ema_fast"].some(isMoneyKey)).toBe(false);
+  expect(["capital_inr", "llm_monthly_budget_usd", "chain.cost_per_lot_inr"].every(isMoneyKey)).toBe(true);
+  expect(["risk_per_trade_pct", "ema_fast"].some(isMoneyKey)).toBe(false);
 });
 
 it("marks amounts even while they are being typed out", () => {
-  const { container } = render(<PrivateText text="lost 1,234 USDT" upTo={7} />);
+  const { container } = render(<PrivateText text="lost 1,234 INR" upTo={7} />);
   expect(container.textContent).toBe("lost 1,");
   expect(container.querySelector(".private")?.textContent).toBe("1,");
 });

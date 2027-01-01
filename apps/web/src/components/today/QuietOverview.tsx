@@ -7,8 +7,11 @@ import {
 } from "@/api/client";
 import { useInboxCount } from "@/components/layout/Sidebar";
 import { useNow } from "@/components/trading/Presence";
+import { Private } from "@/components/trading/Private";
 import { hhmm, istDay, istMinute, nextScan, whenIst } from "@/lib/day";
+import { signedPct } from "@/lib/market";
 import { setOverviewView } from "@/lib/overviewView";
+import { useAmountsHidden } from "@/lib/privacy";
 import { headline, type QuietDesk, quietDesks, quietEvent } from "@/lib/quiet";
 import { cn, formatInr } from "@/lib/utils";
 
@@ -22,9 +25,11 @@ const RULE: Record<QuietDesk["tone"], string> = {
 
 const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${formatInr(Math.abs(Math.round(n)))}`;
 
-/** One calm sentence instead of numbers, for a screen other people can see. Peek shows the day for five seconds. */
+/** One calm sentence instead of numbers, for a screen other people can see. Peek shows the day for five
+ * seconds: as an amount, or as a share of the paper capital while amounts are hidden. */
 export function QuietOverview() {
   const now = useNow(15_000);
+  const hidden = useAmountsHidden();
   const status = useFirmStatus();
   const account = useAccount();
   const runner = useRunner();
@@ -53,9 +58,10 @@ export function QuietOverview() {
   const last = live.data?.events.find((e) => !(e.kind === "scan" && e.outcome === "quiet"));
   const pnl = a?.snapshot?.paper_day_pnl ?? s?.day_pnl;
   const limit = a?.paper_loss_limit_inr;
+  const capital = a?.paper_capital_inr;
 
   const title = peek
-    ? pnl == null ? "No figures yet" : `${signed(pnl)} today`
+    ? pnl == null ? "No figures yet" : hidden && capital ? `${signedPct((pnl / capital) * 100)} today` : <><Private>{signed(pnl)}</Private> today</>
     : headline({
         loaded: Boolean(s && desks.data && open.data), failed: [status, desks, open].some((q) => q.error), halted,
         running: runner.data?.embedded ? runner.data.running : null, waiting, open: positions.length,
